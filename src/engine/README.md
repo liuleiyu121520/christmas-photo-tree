@@ -70,13 +70,14 @@ stage.start();
 
 ## 照片方片
 
-`PhotoField.js` 导出 `PhotoField`。`new PhotoField({ photos, textures, count = photos.length, size = .32, border = 0 })` 创建照片场。尺寸和白边宽度都以世界单位计，`size` 是图像部分的边长。`field.mesh` 是加入场景的 Group，内部每张用到的拼图对应一个 InstancedMesh。编号 `i` 是方片位置的下标，照片清单 ID 对应 `field.cards[i].photo.id`。
+`PhotoField.js` 导出 `PhotoField`。`new PhotoField({ photos, textures, count = photos.length, size = .32, border = 0, blur = 0 })` 创建照片场。`blur` 为可选的纹理 mip 偏置，正值可用于柔化倒影。尺寸和白边宽度都以世界单位计，`size` 是图像部分的边长。`field.mesh` 是加入场景的 Group，内部每张用到的拼图对应一个 InstancedMesh。编号 `i` 是方片位置的下标，照片清单 ID 对应 `field.cards[i].photo.id`。
 
 | 方法 | 参数与返回值 |
 | --- | --- |
 | `setPositions(layout)` | 长度为 `count * 3` 的坐标数组，复制到场内，无返回值。 |
 | `morphTo(layout, options?)` | `layout` 为目标坐标。选项包含 `duration` 总秒数、`ease` GSAP 缓动、`stagger` 每片错开的秒数、`from` 初始坐标、`onUpdate(seconds, positions)`，以及可选的 `timeline` 和时间位置 `at`。返回 `Promise<boolean>`，完成为 true，中断为 false。接入主时间轴后直接 seek 即可，搭建时间轴时无需等待 Promise。 |
 | `setBillboard(enabled, i?)` | 省略下标时设置全场，传入下标时覆盖单片朝向模式，传 `null, i` 恢复跟随全场。无返回值。 |
+| `setBillboardStretchY(value)` | 设置面向镜头方片的纵向比例，默认 1。可配合自定义相机投影补偿方片形状。无返回值。 |
 | `setScale(i, scale)` | 单片尺寸倍数，无返回值。 |
 | `setRotation(i, radians)` | 单片绕自身 Z 轴转动，无返回值。 |
 | `setTint(i, color, amount)` | 设置单片颜色和 0 至 1 混合系数，颜色接受 three 的 Color/字符串/数字，无返回值。 |
@@ -108,7 +109,7 @@ stage.start();
 | `environment.js` | `addSnow(scene, { count?, seed?, width?, height?, depth?, speed? }?)` | 返回飘雪对象和更新接口，速度以世界单位每秒计。 |
 | `environment.js` | `addIceLake(scene, { y?, size? }?)` | 返回冰湖对象和更新接口，可设置高度和直径范围。 |
 | `environment.js` | `addMountains(scene, { seed?, radius?, y? }?)` | 返回双层远山的 three Group，已加入场景。 |
-| `environment.js` | `addTreeStar(scene, { radius?, color? }?)` | 返回树顶星星的 three Group，已加入场景，初始高度为 5.6。 |
+| `environment.js` | `addTreeStar(scene, { radius?, color?, crisp? }?)` | 返回已加入场景的星星 Group，初始高度为 5.6。传 `crisp: true` 启用保留五角星轮廓的低亮度核心和短光晕，可通过 `getObjectByName('rays')` 旋转十字光。 |
 
 时间驱动的环境返回 `{ object, material, update(time) }`。`update` 接收时间轴上的绝对秒数，无返回值。使用本地图片作为 `imagePoints` 输入时，通过 `assetUrl()` 构造网址。
 

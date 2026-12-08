@@ -3,3 +3,8 @@
 .anamorphic input { width: 8.1rem; }
 .anamorphic input::placeholder { color: #b0c2dc; }
 .anamorphic.capturing :is(.stage-controls, .stage-hint, .stage-status, .stage-debug) { visibility: hidden; }
+.anamorphic .stage-debug {
+  top: auto;
+  bottom: max(2.5rem, calc(env(safe-area-inset-bottom) + 1.65rem));
+}
+.anamorphic .stage-debug::after { content: attr(data-dust); }

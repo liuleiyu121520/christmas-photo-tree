@@ -157,7 +157,7 @@ export function addMountains(scene, { seed = 2026, radius = 47, y = -7 } = {}) {
   return object;
 }
 
-export function addTreeStar(scene, { radius = .49, color = '#ffcf6b' } = {}) {
+export function addTreeStar(scene, { radius = .49, color = '#ffcf6b', crisp = false } = {}) {
   const object = new Group();
   const shape = new Shape();
   for (let i = 0; i < 10; i++) {
@@ -166,13 +166,24 @@ export function addTreeStar(scene, { radius = .49, color = '#ffcf6b' } = {}) {
     shape[i ? 'lineTo' : 'moveTo'](Math.cos(angle) * r, Math.sin(angle) * r);
   }
   shape.closePath();
-  const material = new MeshBasicMaterial({ color: new Color(color).multiplyScalar(3.5), side: DoubleSide });
+  const material = new MeshBasicMaterial({ color: new Color(color).multiplyScalar(crisp ? .84 : 3.5), side: DoubleSide });
   object.add(new Mesh(new ShapeGeometry(shape), material));
   const rays = new ShaderMaterial({
     transparent: true, depthWrite: false, blending: AdditiveBlending,
     uniforms: { hue: { value: new Color(color) } },
     vertexShader: `varying vec2 vUv; void main() { vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-    fragmentShader: `
+    fragmentShader: crisp ? `
+      varying vec2 vUv;
+      uniform vec3 hue;
+      void main() {
+        vec2 p = abs(vUv - .5);
+        float radius = length(p);
+        float falloff = 1.0 - smoothstep(.18,.49,radius);
+        float arms = exp(-p.x*180. - p.y*3.9) + exp(-p.y*180. - p.x*3.9);
+        float halo = exp(-radius * 12.0) * .19;
+        gl_FragColor = vec4(hue, falloff * (arms * .6 + halo));
+      }
+    ` : `
       varying vec2 vUv;
       uniform vec3 hue;
       void main() {
@@ -183,11 +194,16 @@ export function addTreeStar(scene, { radius = .49, color = '#ffcf6b' } = {}) {
       }
     `,
   });
-  object.add(new Mesh(new PlaneGeometry(radius * 7, radius * 7), rays));
-  const ring = new Mesh(new RingGeometry(radius * 1.36, radius * 1.39, 52), new MeshBasicMaterial({
-    color, transparent: true, opacity: .28, side: DoubleSide, depthWrite: false,
-  }));
-  object.add(ring);
+  const raysSize = radius * (crisp ? 5 : 7);
+  const cross = new Mesh(new PlaneGeometry(raysSize, raysSize), rays);
+  cross.name = 'rays';
+  cross.position.z = crisp ? -.015 : 0;
+  object.add(cross);
+  if (!crisp) {
+    object.add(new Mesh(new RingGeometry(radius * 1.36, radius * 1.39, 52), new MeshBasicMaterial({
+      color, transparent: true, opacity: .28, side: DoubleSide, depthWrite: false,
+    })));
+  }
   object.position.y = 5.6;
   scene.add(object);
   return object;

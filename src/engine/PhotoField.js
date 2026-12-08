@@ -4,7 +4,7 @@ import {
 } from 'three';
 import { gsap } from 'gsap';
 
-function makeBatch(texture, count, border, size) {
+function makeBatch(texture, count, border, size, blur) {
   const geometry = new PlaneGeometry();
   for (const [name, width] of [['tile', 4], ['paint', 4], ['alpha', 1]]) {
     geometry.setAttribute(name, new InstancedBufferAttribute(new Float32Array(count * width), width).setUsage(DynamicDrawUsage));
@@ -14,6 +14,7 @@ function makeBatch(texture, count, border, size) {
   });
   material.onBeforeCompile = shader => {
     shader.uniforms.photoBorder = { value: border / (size + 2 * border) };
+    shader.uniforms.photoBlur = { value: blur };
     shader.vertexShader = shader.vertexShader.replace('#include <common>', `
       #include <common>
       attribute vec4 tile, paint;
@@ -28,7 +29,7 @@ function makeBatch(texture, count, border, size) {
     `);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `
       #include <common>
-      uniform float photoBorder;
+      uniform float photoBorder, photoBlur;
       varying vec4 vTile, vPaint;
       varying float vAlpha;
     `).replace('#include <map_fragment>', `
@@ -36,7 +37,7 @@ function makeBatch(texture, count, border, size) {
       vec2 imageUv = (vMapUv - photoBorder) / (1.0 - 2.0 * photoBorder);
       vec2 inset = vec2(0.5) / vec2(textureSize(map, 0));
       vec2 atlasUv = vTile.xy + inset + clamp(imageUv, 0.0, 1.0) * (vTile.zw - 2.0 * inset);
-      vec3 photo = texture(map, atlasUv).rgb * 0.72;
+      vec3 photo = texture(map, atlasUv, photoBlur).rgb * 0.72;
       if (any(notEqual(imageUv, clamp(imageUv, 0.0, 1.0)))) photo = vec3(0.78);
       diffuseColor.rgb *= mix(photo, vPaint.rgb, vPaint.a);
       diffuseColor.a *= vAlpha;
@@ -56,13 +57,15 @@ function makeBatch(texture, count, border, size) {
 const axis = new Vector3(0, 0, 1);
 
 export class PhotoField {
-  constructor({ photos, textures, count = photos.length, size = .32, border = 0 }) {
+  constructor({ photos, textures, count = photos.length, size = .32, border = 0, blur = 0 }) {
     if (!photos.length || !textures.length) throw new Error('PhotoField 需要照片和拼图贴图。');
     this.mesh = new Group();
     this.photos = photos;
     this.count = count;
     this.size = size;
     this.border = border;
+    this.blur = blur;
+    this.billboardStretchY = 1;
     this.textures = textures;
     this.batches = new Map();
     this.positions = new Float32Array(count * 3);
@@ -126,6 +129,12 @@ export class PhotoField {
     this.matrixDirty = true;
   }
 
+  setBillboardStretchY(value) {
+    if (value === this.billboardStretchY) return;
+    this.billboardStretchY = value;
+    this.matrixDirty = true;
+  }
+
   setScale(i, value) { this.cards[i].scale = value; this.matrixDirty = true; }
   setRotation(i, radians) { this.cards[i].rotation = radians; this.matrixDirty = true; }
   setQuaternion(i, value) { this.cards[i].quaternion.copy(value); this.matrixDirty = true; }
@@ -157,7 +166,7 @@ export class PhotoField {
       this.cards.forEach(({ photo }, i) => {
         let batch = this.batches.get(photo.atlas);
         if (!batch) {
-          batch = makeBatch(this.textures[photo.atlas], this.count, this.border, this.size);
+          batch = makeBatch(this.textures[photo.atlas], this.count, this.border, this.size, this.blur);
           this.batches.set(photo.atlas, batch);
           this.mesh.add(batch);
         }
@@ -181,11 +190,13 @@ export class PhotoField {
       if (this.dataDirty || this.matrixDirty) slots.forEach((i, slot) => {
         const card = this.cards[i];
         if (this.matrixDirty) {
-          const base = (card.billboard ?? this.billboard) && camera ? this.cameraRotation : card.quaternion;
+          const billboard = (card.billboard ?? this.billboard) && camera;
+          const base = billboard ? this.cameraRotation : card.quaternion;
           this.spin.setFromAxisAngle(axis, card.rotation);
           this.workingRotation.copy(base).multiply(this.spin);
           this.position.fromArray(this.positions, i * 3);
           this.scale.setScalar((this.size + 2 * this.border) * card.scale);
+          if (billboard) this.scale.y *= this.billboardStretchY;
           mesh.setMatrixAt(slot, this.matrix.compose(this.position, this.workingRotation, this.scale));
         }
         if (this.dataDirty) {
