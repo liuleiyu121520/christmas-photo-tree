@@ -1,0 +1,45 @@
+.stage-controls {
+  position: absolute;
+  top: max(.8rem, env(safe-area-inset-top));
+  right: max(.8rem, env(safe-area-inset-right));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: .4rem;
+  max-width: calc(100% - 1.6rem);
+}
+.stage-controls button, .stage-controls input, .photo-dialog button {
+  font: inherit;
+  font-size: .76rem;
+  color: #edf4ff;
+  border-radius: .3rem;
+  border: 1px solid #94b7ef66;
+  background: #111b31de;
+  padding: .52rem .62rem;
+}
+.stage-controls button, .photo-dialog button { cursor: pointer; }
+.stage-controls button:hover, .photo-dialog button:hover { background: #263956; }
+.stage-hint, .stage-status {
+  position: absolute;
+  color: #d7e4f6;
+  font-size: .78rem;
+  margin: 0;
+  bottom: max(.85rem, env(safe-area-inset-bottom));
+  left: max(.9rem, env(safe-area-inset-left));
+}
+.stage-status { bottom: 2.1rem; color: #ffde9e; }
+.stage-debug {
+  position: absolute;
+  top: .8rem;
+  left: .8rem;
+  color: #e4edfb;
+  font: .7rem ui-monospace, monospace;
+  background: #050916da;
+  padding: .27rem .4rem;
+  pointer-events: none;
+}
+.photo-dialog { border: 1px solid #7588a5; border-radius: .55rem; padding: .6rem; background: #070c18; color: #fff; max-width: 92vw; }
+.photo-dialog:modal { overscroll-behavior: contain; }
+.photo-dialog::backdrop { background: #02040be8; overflow: hidden; overscroll-behavior: contain; }
+.photo-dialog img { display: block; margin: auto; max-width: min(82vw, 1024px); max-height: 76dvh; object-fit: contain; }
+.photo-dialog form { display: flex; justify-content: end; padding-top: .55rem; }
