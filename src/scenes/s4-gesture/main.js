@@ -7,6 +7,7 @@ import { createStage } from '../../engine/stage.js';
 import { createSceneTimeline } from '../../engine/timeline.js';
 import { createUI } from '../../engine/ui.js';
 import { createGestureControls } from './controls.js';
+import { createTreeDust } from './dust.js';
 import { assemble, count, createMotion, duration, explode, gripTime, photoEase, recordFrame, releaseTime } from './motion.js';
 import { createGreeting, createSimulatedHand, screenSprite } from './overlays.js';
 import { createScenery } from './scenery.js';
@@ -36,6 +37,7 @@ async function run() {
   scene.add(field.mesh, camera);
   const motion = createMotion(params.seed);
   const scenery = createScenery(scene, camera, field, params.seed);
+  const dust = createTreeDust(scene, count, params.seed);
   const greeting = createGreeting(camera, params);
   const fakeHand = createSimulatedHand(camera, viewport);
   const frame = screenSprite(camera, 48);
@@ -257,7 +259,8 @@ async function run() {
     positionCamera(currentSpread);
     field.mesh.rotation.y = currentYaw * (1 - currentSpread);
     field.mesh.updateWorldMatrix(true, false);
-    if (currentSpread > 0 || lastDrift !== currentSpread) {
+    const moved = currentSpread > 0 || lastDrift !== currentSpread;
+    if (moved) {
       field.setPositions(motion.positions);
       for (let i = 0; i < count; i++) {
         field.setRotation(i, currentSpread * .36 * Math.sin(motion.phase[i] + time * .67));
@@ -267,6 +270,10 @@ async function run() {
     displayGrab(grabbed, grip);
     field.update(dt, camera);
     scenery(time, currentSpread, pulse, canvas.height);
+    dust.update({
+      positions: motion.positions, moved, yaw: field.mesh.rotation.y, time,
+      spread: currentSpread, grip, resolution: canvas.height,
+    });
     bloomPass.strength = .72 + currentSpread * .38 + pulse * .77;
     fakeHand(time, scripted, currentYaw);
     greeting(scripted ? time : 0);

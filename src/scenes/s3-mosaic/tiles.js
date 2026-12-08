@@ -13,11 +13,11 @@ const detailLimit = detailColumns * detailRows;
 
 const vertexShader = `
   in vec3 photoA, photoB, colorA, colorB, scatter;
-  in float detailSlot, variation;
+  in float detailSlot, variation, textMask;
   uniform vec2 gridSize, tileSize;
   uniform float seconds;
   flat out vec3 firstPhoto, secondPhoto, firstColor, secondColor;
-  flat out float cell, detail, arrival, sparkle;
+  flat out float cell, detail, arrival, sparkle, textCoverage;
   out vec2 tileUV;
 
   vec2 spin(vec2 p, float a) {
@@ -34,6 +34,7 @@ const vertexShader = `
     secondColor = colorB;
     detail = detailSlot;
     sparkle = variation;
+    textCoverage = textMask;
     vec2 index = vec2(mod(cell, gridSize.x), floor(cell / gridSize.x));
     vec2 relative = (index + .5) / gridSize - .5;
     vec3 center = vec3(relative * gridSize * tileSize * vec2(1., -1.), 0.);
@@ -64,9 +65,10 @@ const fragmentShader = `
   uniform sampler2DArray photoAtlas;
   uniform sampler2D detailAtlas, heroPhoto;
   uniform vec2 tileCrop;
-  uniform float atlasRow, seconds, tint, heroCell, heroReady;
+  uniform float atlasRow, seconds, tint, heroCell, heroReady, endPulse;
+  uniform bool textEnding;
   flat in vec3 firstPhoto, secondPhoto, firstColor, secondColor;
-  flat in float cell, detail, arrival, sparkle;
+  flat in float cell, detail, arrival, sparkle, textCoverage;
   in vec2 tileUV;
   out vec4 pixel;
 
@@ -109,14 +111,23 @@ const fragmentShader = `
       float sharpen = 1. - smoothstep(3.35, 3.8, seconds);
       photo = mix(photo, texture(heroPhoto, uv).rgb, sharpen);
     }
-    vec3 color = toLinear(mix(photo, mix(firstColor, secondColor, arrival), tint));
+    float glyph = smoothstep(.12, .53, textCoverage) * arrival;
+    float tileTint = mix(tint, .55, glyph);
+    vec3 color = toLinear(mix(photo, mix(firstColor, secondColor, arrival), tileTint));
     const vec3 luma = vec3(.2126, .7152, .0722);
     if (seconds >= 3.) color *= min(1., .77 / max(.001, dot(color, luma)));
     color = mix(color, vec3(.008, .015, .033), grout * mix(.91, .30, fineGrid));
-    float pulse = smoothstep(21., 21.42, seconds) * (1. - smoothstep(21.42, 21.94, seconds));
-    float white = smoothstep(.66, .92, dot(secondColor, luma));
-    float rim = smoothstep(.32, .48, edge) * (1. - grout);
-    color += vec3(.54, .39, .23) * pulse * white * (color * .13 + rim * smoothstep(.79, 1., sparkle));
+    if (endPulse > 0.) {
+      if (textEnding) {
+        float brightness = max(dot(color, luma), .001);
+        float peak = mix(.805, .855, smoothstep(.46, .80, brightness));
+        color *= mix(1., max(1., peak / brightness), endPulse * glyph * (1. - grout));
+      } else {
+        float white = smoothstep(.66, .92, dot(secondColor, luma));
+        float rim = smoothstep(.32, .48, edge) * (1. - grout);
+        color += vec3(.54, .39, .23) * endPulse * white * (color * .13 + rim * smoothstep(.79, 1., sparkle));
+      }
+    }
     pixel = vec4(color, 1.);
   }
 `;
@@ -167,6 +178,7 @@ export async function createTiles({ renderer, cols, rows, width, photos, texture
   const geometry = new PlaneGeometry();
   const detail = new InstancedBufferAttribute(new Float32Array(count).fill(-1), 1);
   geometry.setAttribute('detailSlot', detail);
+  geometry.setAttribute('textMask', new InstancedBufferAttribute(second.textMask ?? new Uint8Array(count), 1, true));
 
   for (const [suffix, mosaic] of [['A', first], ['B', second]]) {
     const slots = new Uint16Array(count * 3);
@@ -201,6 +213,8 @@ export async function createTiles({ renderer, cols, rows, width, photos, texture
     atlasRow: { value: manifest.perRow },
     seconds: { value: 0 },
     tint: { value: 0 },
+    endPulse: { value: 0 },
+    textEnding: { value: Boolean(second.textMask) },
   };
   const opening = await loadMedium(photos[first.indices[hero]]).catch(() => null);
   if (opening) {

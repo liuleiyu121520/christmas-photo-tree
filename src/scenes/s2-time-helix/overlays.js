@@ -20,6 +20,12 @@ function makeText(text, { width = 1024, height = 192, font, color = '#e6efff', a
   ctx.fillText(text, x, height / 2, width - 36);
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
+  const metrics = ctx.measureText(text);
+  const padding = ctx.lineWidth / 2 + ctx.shadowBlur;
+  texture.userData.inkBounds = {
+    top: Math.max(0, .5 - ((metrics.actualBoundingBoxAscent || height * .3) + padding) / height),
+    bottom: Math.min(1, .5 + ((metrics.actualBoundingBoxDescent || height * .3) + padding) / height),
+  };
   return texture;
 }
 
@@ -57,9 +63,9 @@ export function createOverlays(camera, { title, name, heroTexture, heroAspect, h
   const dedication = name ? makeCaption(`To ${name}`, {
     height: 128, font: '500 68px "PingFang SC", sans-serif', color: '#deecff',
   }) : null;
-  const date = makeCaption(heroDate, {
+  const date = heroDate ? makeCaption(heroDate, {
     width: 700, height: 132, font: '300 76px "PingFang SC", sans-serif',
-  });
+  }) : null;
   const frame = makeLayer(null, 20);
   frame.material.color.set('#a7bedb');
   const photo = makeLayer(heroTexture, 21);
@@ -76,7 +82,7 @@ export function createOverlays(camera, { title, name, heroTexture, heroAspect, h
       uniform float opacity;
       void main() {
         float edge = smoothstep(.17, .70, length(screenUv - .5));
-        gl_FragColor = vec4(.007, .014, .04, opacity * (.51 + edge * .46));
+        gl_FragColor = vec4(0., 0., 0., opacity * (.75 + edge * .04));
       }
     `,
   }));
@@ -89,7 +95,7 @@ export function createOverlays(camera, { title, name, heroTexture, heroAspect, h
     sprite.visible = opacity > 0;
     if (!sprite.visible) return;
     sprite.material.opacity = opacity;
-    sprite.position.set((x - .5) * viewWidth, (.5 - y) * viewHeight, -2);
+    sprite.position.set((x - .5 + camera.projectionMatrix.elements[8] * .5) * viewWidth, (.5 - y) * viewHeight, -2);
     sprite.scale.set(width, height, 1);
   }
 
@@ -117,10 +123,23 @@ export function createOverlays(camera, { title, name, heroTexture, heroAspect, h
     caption(sprite, .064, y, width, opacity, true);
   }
 
-  return function update({ titleOpacity, greetingOpacity, reveal, dateOpacity, heroX, heroY, hud }) {
+  return function update({ titleOpacity, greetingOpacity, reveal, dateOpacity, heroX, heroY, starY = .18, hud }) {
     viewHeight = 4 * Math.tan(MathUtils.degToRad(camera.fov / 2));
     viewWidth = viewHeight * camera.aspect;
-    caption(intro, .5, .46, Math.min(viewWidth * .93, viewHeight * .85), titleOpacity);
+    const { width: titlePixels, height: titlePixelHeight } = intro.material.map.image;
+    const titleBounds = intro.material.map.userData.inkBounds;
+    const availableHeight = Math.max(.02, starY - .035 - .014);
+    const titleWidth = Math.min(
+      viewWidth * .93,
+      viewHeight * .85,
+      viewHeight * availableHeight / (titleBounds.bottom - titleBounds.top) * titlePixels / titlePixelHeight,
+    );
+    const titleHeight = titleWidth / viewHeight * titlePixelHeight / titlePixels;
+    const titleY = Math.max(
+      .014 + titleHeight * (.5 - titleBounds.top),
+      Math.min(.18, starY - .035 - titleHeight * (titleBounds.bottom - .5)),
+    );
+    caption(intro, .5, titleY, titleWidth, titleOpacity);
 
     const landscape = camera.aspect > 1;
     const greetingY = landscape ? .865 : .848;
@@ -135,9 +154,9 @@ export function createOverlays(camera, { title, name, heroTexture, heroAspect, h
     const height = width / heroAspect;
     const border = viewHeight * .0018 * reveal;
     vignette.visible = reveal > 0;
-    vignette.material.uniforms.opacity.value = reveal * .87;
+    vignette.material.uniforms.opacity.value = reveal;
     place(frame, heroX, heroY, width + border * 2, height + border * 2, reveal);
     place(photo, heroX, heroY, width, height, Math.min(1, reveal * 1.45));
-    caption(date, .5, heroY + height / (2 * viewHeight) + .044, Math.min(viewWidth * .41, viewHeight * .36), dateOpacity);
+    if (date) caption(date, .5, heroY + height / (2 * viewHeight) + .044, Math.min(viewWidth * .41, viewHeight * .36), dateOpacity);
   };
 }

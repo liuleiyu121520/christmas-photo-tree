@@ -326,12 +326,12 @@ export function lightRoom(scene) {
     fragmentShader: `
       varying vec3 world;
       void main() {
-        vec2 p = world.xz;
-        float pool = exp(-dot(p * vec2(.127, .088), p * vec2(.127, .088)));
-        float shadow = 1. - smoothstep(1.6, 3.35, length(p * vec2(1., .9)));
-        float grain = sin(p.z * 104. + .8 * sin(p.x * .56) + .41 * sin(p.z * 49.)) * .0022;
+        vec2 surfaceXZ = world.xz;
+        float pool = exp(-dot(surfaceXZ * vec2(.127, .088), surfaceXZ * vec2(.127, .088)));
+        float shadow = 1. - smoothstep(1.6, 3.35, length(surfaceXZ * vec2(1., .9)));
+        float grain = sin(world.z * 104. + .8 * sin(world.x * .56) + .41 * sin(world.z * 49.)) * .0022;
         vec3 color = vec3(.018, .005, .003) + pool * vec3(.089, .025, .009) + grain;
-        gl_FragColor = vec4(color * mix(1., .24, shadow), smoothstep(-7.3, -4.0, p.y));
+        gl_FragColor = vec4(color * mix(1., .24, shadow), smoothstep(-7.3, -4.0, world.z));
         #include <colorspace_fragment>
       }`,
   }), 0, -3.146, 14);

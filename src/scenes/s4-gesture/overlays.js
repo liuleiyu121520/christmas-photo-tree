@@ -56,9 +56,9 @@ export function createGreeting(camera, { text, name }) {
   }
   texture.needsUpdate = true;
   return time => {
-    const width = Math.min(.9, .8 / camera.aspect);
+    const width = Math.min(.9, .8 / camera.aspect, .112 * 1024 / (height * camera.aspect));
     const blockHeight = width * camera.aspect * height / 1024;
-    place(.5, .812 + blockHeight / 2, width, blockHeight, smooth((time - 18) / .8));
+    place(.5, .02 + blockHeight / 2, width, blockHeight, smooth((time - 18) / .8));
   };
 }
 
@@ -142,7 +142,7 @@ export function createSimulatedHand(camera, viewport) {
       }
       texture.needsUpdate = true;
     }
-    const width = Math.min(.35, 180 / Math.max(1, viewport.clientWidth));
+    const width = Math.min(.30, 140 / Math.max(1, viewport.clientWidth));
     const height = width * camera.aspect * .6;
     place(.973 - width / 2, .972 - height / 2, width, height, Number(visible));
   };

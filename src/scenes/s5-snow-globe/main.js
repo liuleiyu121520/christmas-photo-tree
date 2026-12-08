@@ -54,23 +54,14 @@ function createCaption(camera, greeting, customText, wide) {
   });
 
   const shadeMap = paintedTexture(512, 512, (ctx, width, height) => {
-    const center = width * (wide ? .72 : .50);
-    const y = height * (wide ? .53 : .79);
-    const glow = ctx.createRadialGradient(center, y, 2, center, y, width * .67);
-    glow.addColorStop(0, '#22100be6');
-    glow.addColorStop(.29, '#22100baf');
-    glow.addColorStop(.60, '#22100b3d');
-    glow.addColorStop(1, '#22100b00');
-    ctx.fillStyle = glow;
+    const shade = wide
+      ? ctx.createRadialGradient(width * .72, height * .52, width * .11, width * .72, height * .52, width * .34)
+      : ctx.createLinearGradient(0, height * .13, 0, height * .31);
+    shade.addColorStop(0, 'rgba(0, 0, 0, .5)');
+    shade.addColorStop(.48, 'rgba(0, 0, 0, .36)');
+    shade.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = shade;
     ctx.fillRect(0, 0, width, height);
-    if (!wide) {
-      const foreground = ctx.createLinearGradient(0, height * .59, 0, height);
-      foreground.addColorStop(0, '#210f0900');
-      foreground.addColorStop(.6, '#210f0998');
-      foreground.addColorStop(1, '#210f09d9');
-      ctx.fillStyle = foreground;
-      ctx.fillRect(0, height * .59, width, height * .41);
-    }
   });
   const makeSprite = (map, order) => {
     const sprite = new Sprite(new SpriteMaterial({
@@ -89,7 +80,7 @@ function createCaption(camera, greeting, customText, wide) {
     const width = height * camera.aspect;
     shade.position.z = -2;
     shade.scale.set(width, height, 1);
-    label.position.set(wide ? width * .223 : 0, wide ? -.022 * height : -.294 * height, -2);
+    label.position.set(wide ? width * .223 : 0, height * (wide ? -.022 : .335), -2);
     const labelWidth = width * (wide ? .51 : .97);
     label.scale.set(labelWidth, labelWidth * .3, 1);
   };
@@ -192,7 +183,7 @@ async function run() {
   const finish = new Vector3(.86, -1.02, 2.52);
   const target = new Vector3();
   const walkTarget = new Vector3(.12, -.50, -.28);
-  const finishTarget = new Vector3(HERO_X + (wide ? .35 : 0), wide ? -1.165 : -1.285, HERO_Z);
+  const finishTarget = new Vector3(HERO_X + (wide ? .35 : 0), wide ? -1.165 : -1.12, HERO_Z);
 
   function ring() {
     void playChime().catch(() => {});

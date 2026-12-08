@@ -12,13 +12,14 @@ import { startRecording, stopRecording } from '../../engine/recorder.js';
 import { createStage } from '../../engine/stage.js';
 import { createSceneTimeline } from '../../engine/timeline.js';
 import { createUI } from '../../engine/ui.js';
+import { prepareCardLighting } from './card-material.js';
 import { addStarBurst, addTreeLights } from './effects.js';
 import { createOverlays, makeMonthMarker } from './overlays.js';
 import { monthLabel, RibbonCurve, samplePhotos, treeBottom, treeHeight, treeRadius } from './route.js';
 import './style.css';
 
 const params = readParams();
-const { clamp, lerp, smoothstep, degToRad } = MathUtils;
+const { clamp, lerp, smoothstep, degToRad, radToDeg } = MathUtils;
 const duration = 24;
 const rideStart = 4;
 const rideEnd = 18;
@@ -125,6 +126,11 @@ async function run() {
   ]);
   const ordered = samplePhotos(photos);
   const hero = photos.find(photo => photo.isHero) ?? ordered.at(-1);
+  // 生成的演示清单里，日期已经印在照片编号下方。
+  const demoHasDate = photos.length === 240 && photos.every((photo, i) =>
+    photo.name === `demo-${String(i + 1).padStart(3, '0')}.jpg`);
+  const heroDate = demoHasDate ? null :
+    String(hero.date ?? '').match(/^\d{4}-\d{2}-\d{2}/)?.[0].replaceAll('-', ' · ') ?? '日期未知';
   const heroImage = await loadHero(hero, textures, manifest.perRow);
   const curve = new RibbonCurve();
   curve.arcLengthDivisions = 1500;
@@ -135,9 +141,10 @@ async function run() {
   const snow = addSnow(scene, { count: 540, width: 45, height: 32, depth: 50, seed: params.seed + 1 });
   const twinkle = addTreeLights(scene, params.seed + 2);
 
+  const ribbonColor = new Color('#cae9ff');
   const ribbon = new Mesh(
     new TubeGeometry(curve, 720, .03, 8, false),
-    new MeshBasicMaterial({ color: new Color('#cae9ff').multiplyScalar(1.43) }),
+    new MeshBasicMaterial(),
   );
   scene.add(ribbon);
 
@@ -159,6 +166,9 @@ async function run() {
   const months = [];
   const face = new Quaternion();
   const countMinusOne = Math.max(1, ordered.length - 1);
+  const focusFalloff = Math.max(32, countMinusOne) * 1.45;
+  const heroCards = new Set([ordered.length - 1, ordered.indexOf(hero)]);
+  heroCards.delete(-1);
   const point = new Vector3();
   ordered.forEach((photo, i) => {
     const progress = i / countMinusOne;
@@ -181,6 +191,7 @@ async function run() {
     scene.add(marker);
   });
   cards.setPositions(cardLayout);
+  const lightCards = prepareCardLighting(cards);
   scene.add(cards.mesh);
 
   scene.add(camera);
@@ -189,7 +200,7 @@ async function run() {
     name: params.name.trim(),
     heroTexture: heroImage.texture,
     heroAspect: heroImage.aspect,
-    heroDate: String(hero.date ?? '').match(/^\d{4}-\d{2}-\d{2}/)?.[0].replaceAll('-', ' · ') ?? '日期未知',
+    heroDate,
   });
 
   let capturing = false;
@@ -332,27 +343,33 @@ async function run() {
   const bright = new Color('#e6f2ff');
   const magnifications = new Float32Array(ordered.length);
   const highlights = new Float32Array(ordered.length);
+  let previousReveal = 0, previousOcclusion = 0;
   let interactiveMonth, formerMonth, monthChanged = -1, hintVisible = false;
   function draw(dt, now) {
     const time = timeline.time();
     const progress = rideProgress(time);
     const s = curve.getUtoTmapping(progress);
     const angle = turn * s;
-    curve.getPoint(s, eye);
-    eye.x += Math.sin(angle) * 1.6;
-    eye.z += Math.cos(angle) * 1.6;
-    eye.y += .4;
-    curve.getPoint(Math.min(1, s + .03), aim);
     const approach = smoothstep(time, 2, rideStart);
     const ascent = smoothstep(time, rideEnd, 18.65);
     const pullback = smoothstep(time, 21, duration);
+    const closeup = approach * (1 - ascent);
+    const radialOffset = 1.6 * (1 + .30 * closeup);
+    curve.getPoint(s, eye);
+    eye.x += Math.sin(angle) * radialOffset;
+    eye.z += Math.cos(angle) * radialOffset;
+    eye.y += .4;
+    curve.getPoint(Math.min(1, s + lerp(.03, .004, closeup)), aim);
+    aim.y += .31 * closeup;
     const wideMix = time < rideStart ? 1 - approach : pullback;
     const orbit = time < rideStart ? .31 + .19 * smoothstep(time, 0, 2) : .58 - .26 * pullback;
     const distance = Math.max(19.4, 12.15 / camera.aspect) * (1 + .13 * pullback);
     wideEye.set(Math.sin(orbit) * distance, 1.7, Math.cos(orbit) * distance);
     wideAim.set(0, .30 - 1.40 * pullback, 0);
-    camera.fov = lerp(55, 39, wideMix);
-    camera.filmOffset = -2.7 * (1 - wideMix) * (1 - ascent) * (1 - smoothstep(camera.aspect, .56, 1.15));
+    // 横竖屏沿用相同的近景横向取景，便于完整容纳最近的几张卡片。
+    const rideFov = radToDeg(2 * Math.atan(.60 / camera.aspect));
+    camera.fov = lerp(lerp(55, rideFov, closeup), 39, wideMix);
+    camera.filmOffset = -.24 * camera.getFilmWidth() * closeup;
     camera.updateProjectionMatrix();
     camera.position.copy(eye).lerp(wideEye, wideMix);
     aim.lerp(star.position, ascent).lerp(wideAim, wideMix);
@@ -361,15 +378,27 @@ async function run() {
     camera.rotateZ(degToRad(-8) * banking);
     camera.updateMatrixWorld();
 
+    const fill = smoothstep(time, 19, 19.88);
+    const shrink = smoothstep(time, 21, 21.95);
+    const reveal = fill * (1 - shrink);
+    const occlusion = fade(time, 18.86, 19, 21.95, 22.18);
+    if (occlusion !== previousOcclusion) {
+      for (const index of heroCards) cards.setOpacity(index, 1 - occlusion);
+      previousOcclusion = occlusion;
+    }
+    if (reveal !== previousReveal) {
+      cards.setOpacity(1 - reveal * .50);
+      previousReveal = reveal;
+    }
     const passing = fade(time, 3, rideStart, 18, 18.35);
     const wave = (time - 21.65) / 1.5;
     const waveCenter = lerp(-.06, 1.06, wave);
     for (let i = 0; i < ordered.length; i++) {
-      const difference = (i / countMinusOne - progress) * 45;
+      const difference = (i / countMinusOne - progress) * focusFalloff;
       const pass = Math.exp(-difference * difference) * passing;
       const sweep = Math.max(0, 1 - Math.abs(i / countMinusOne - waveCenter) / .06);
       const growth = pass < .001 ? 0 : Math.fround(pass * .40);
-      const highlight = Math.max(pass * .36, sweep * .58);
+      const highlight = Math.max(pass, sweep * .58);
       const tint = highlight < .001 ? 0 : Math.fround(highlight);
       if (growth !== magnifications[i]) {
         magnifications[i] = growth;
@@ -390,7 +419,10 @@ async function run() {
     star.visible = starSize > .005;
     star.scale.setScalar(starSize);
     star.quaternion.copy(camera.quaternion);
-    bloomPass.strength = .76 + fade(time, 18.17, 18.86, 19.05, 19.48) * .59;
+    bloomPass.threshold = lerp(.80, .96, closeup);
+    bloomPass.strength = lerp(.76, .43, closeup) + fade(time, 18.17, 18.86, 19.05, 19.48) * .59;
+    ribbon.material.color.copy(ribbonColor).multiplyScalar(lerp(1.43, 1.30, closeup));
+    lightCards(closeup, bloomPass.threshold, reveal);
     burst(time - 18.94);
 
     const ambience = time;
@@ -415,12 +447,11 @@ async function run() {
     }
 
     projected.copy(star.position).project(camera);
-    const fill = smoothstep(time, 19, 19.88);
-    const shrink = smoothstep(time, 21, 21.95);
     drawOverlays({
       titleOpacity: fade(time, .16, .68, 1.42, 2),
+      starY: .5 - projected.y * .5,
       greetingOpacity: smoothstep(time, 22.55, 23.52),
-      reveal: fill * (1 - shrink),
+      reveal,
       dateOpacity: fade(time, 19.55, 20, 20.86, 21.18),
       heroX: lerp(.5, clamp(.5 + projected.x * .5, .12, .88), shrink),
       heroY: lerp(.468, clamp(.5 - projected.y * .5, .11, .86), shrink),

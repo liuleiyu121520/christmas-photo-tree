@@ -5,9 +5,11 @@ export const duration = 28;
 export const ascent = .6;
 export const lifetime = 2.55;
 export const capacity = 1500;
+export const finaleCount = 600;
+export const headlineCount = 468;
 export const height = 16;
 export const lakeY = -5.42;
-const palette = ['#ffd488', '#ff647d', '#83c8ff', '#d9ecff', '#d4a4ff'].map(hex => new Color(hex));
+const palette = ['#ffbd45', '#ff4960', '#55bdff', '#e0efff', '#d58aff'].map(hex => new Color(hex));
 const goldenAngle = Math.PI * (3 - Math.sqrt(5));
 
 export function repeatBeats(beats, length) {
@@ -21,7 +23,7 @@ export function makeBurst(time, kind, seed, x, y, depth = 0) {
   y ??= .5 + random() * .22;
   const color = kind === 'final' ? palette[2] : palette[Math.floor(random() * palette.length)];
   const angle = random() * Math.PI * 2;
-  const count = kind === 'final' ? 300 : kind === 'heart' ? 150 : 60;
+  const count = kind === 'final' ? finaleCount : kind === 'heart' ? 150 : 60;
   const sparks = Array.from({ length: count }, (_, i) => {
     const vy = 1 - 2 * (i + .5) / count;
     const horizontal = Math.sqrt(1 - vy * vy);
@@ -45,10 +47,21 @@ export function makeBurst(time, kind, seed, x, y, depth = 0) {
 export function burstsForBeat(time, ordinal, seed, climax = false) {
   const kind = ordinal % 8 === 0 ? 'heart' : 'normal';
   const eventSeed = seed + ordinal * 893;
-  if (!climax) return [makeBurst(time, kind, eventSeed)];
+  if (!climax) {
+    const random = rng(eventSeed + 1);
+    const x = kind === 'normal' ? (ordinal % 2 ? 1 : -1) * (.162 + .09 * random()) : undefined;
+    return [makeBurst(time, kind, eventSeed, x)];
+  }
   const random = rng(eventSeed + 1);
-  return [-1, 0, 1].map((side, i) => makeBurst(time, side ? 'normal' : kind, eventSeed + i * 161,
-    side * .22 + (random() - .5) * .065, .53 + random() * .17, side ? -4 : 0));
+  const positions = [[-.32, .62], [0, .72], [.32, .57]];
+  const colors = [palette[1], palette[2], palette[0]];
+  return positions.map(([x, y], i) => {
+    const burst = makeBurst(time, i === 1 ? kind : 'normal', eventSeed + i * 161,
+      x + (random() - .5) * .024, y + (random() - .5) * .024);
+    burst.color = colors[i];
+    burst.climax = true;
+    return burst;
+  });
 }
 
 export function makeShow(beats, length, seed) {

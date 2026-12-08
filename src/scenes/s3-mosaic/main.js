@@ -27,8 +27,8 @@ function makeCaption(camera, name) {
   ctx.save();
   ctx.scale(1, .125);
   const shadow = ctx.createRadialGradient(0, 0, 35, 0, 0, 752);
-  shadow.addColorStop(0, '#050d22e6');
-  shadow.addColorStop(.68, '#050d22c4');
+  shadow.addColorStop(0, '#07101bd9');
+  shadow.addColorStop(.65, '#07101bbf');
   shadow.addColorStop(1, '#050d2200');
   ctx.fillStyle = shadow;
   ctx.fillRect(-768, -784, 1536, 1568);
@@ -54,7 +54,7 @@ function makeCaption(camera, name) {
     const planeHeight = 2 * Math.tan(degToRad(camera.fov / 2)) * 4;
     const width = planeHeight * Math.min(camera.aspect * .94, 1.04);
     sprite.scale.set(width, width * canvas.height / canvas.width, 1);
-    sprite.position.set(0, -planeHeight * .281, -4);
+    sprite.position.set(0, -planeHeight * .38, -4);
   };
 }
 
@@ -107,6 +107,8 @@ async function run() {
 
   const { photos, textures, manifest } = await loadPhotos();
   const mosaics = await buildMosaics({ cols, rows, photos, text: params.text, seed: params.seed });
+  const textEnding = Boolean(mosaics.second.textMask);
+  const pulsePeak = textEnding ? 21.5 : 21.42;
   const hero = Math.floor(rows / 2) * cols + Math.floor(cols / 2);
   const heroX = (hero % cols + .5) * cellWidth - width / 2;
   const heroY = rows / 2 - Math.floor(hero / cols) - .5;
@@ -261,7 +263,8 @@ async function run() {
 
     tiles.uniforms.seconds.value = time;
     tiles.uniforms.tint.value = .35 * smoothstep(zoomOut, .08, 1);
-    const pulse = smoothstep(time, 21, 21.42) * (1 - smoothstep(time, 21.42, 21.94));
+    const pulse = smoothstep(time, 21, pulsePeak) * (1 - smoothstep(time, pulsePeak, 21.94));
+    tiles.uniforms.endPulse.value = pulse;
     const starOpacity = smoothstep(time, 9.88, 10.28) * (1 - smoothstep(time, 12.83, 13.38));
     if (star) {
       star.visible = starOpacity > 0 && (!hold || view.zoom < 2.6);
@@ -273,7 +276,7 @@ async function run() {
     halo.material.uniforms.opacity.value = cloud * .66;
     halo.material.uniforms.aspect.value = camera.aspect;
     bloomPass.enabled = time >= 3;
-    bloomPass.strength = .27 + starOpacity * .18 + cloud * .56 + pulse * .37;
+    bloomPass.strength = .27 + starOpacity * .18 + cloud * .56 + pulse * (textEnding ? -.18 : .37);
     caption(smoothstep(time, 10.04, 10.92) * (1 - smoothstep(time, 12.65, 13.10)));
   });
   message.remove();

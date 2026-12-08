@@ -36,15 +36,15 @@ function drawTree(ctx, width, height, seed) {
   const center = width / 2;
   const treeWidth = Math.min(width * .88, height * .82);
   const background = ctx.createLinearGradient(0, 0, 0, height);
-  background.addColorStop(0, '#07122d');
-  background.addColorStop(.65, '#12294a');
-  background.addColorStop(1, '#253f5a');
+  background.addColorStop(0, '#020917');
+  background.addColorStop(.65, '#06152a');
+  background.addColorStop(1, '#102239');
   ctx.fillStyle = background;
   ctx.fillRect(0, 0, width, height);
 
   const halo = ctx.createRadialGradient(center, height * .48, 0, center, height * .48, height * .51);
-  halo.addColorStop(0, 'rgba(92, 164, 172, .28)');
-  halo.addColorStop(1, 'rgba(9, 19, 42, 0)');
+  halo.addColorStop(0, 'rgba(35, 105, 110, .20)');
+  halo.addColorStop(1, 'rgba(4, 13, 30, 0)');
   ctx.fillStyle = halo;
   ctx.fillRect(0, 0, width, height);
 
@@ -66,10 +66,10 @@ function drawTree(ctx, width, height, seed) {
     { top: .45, bottom: .82, half: .50 },
   ];
   for (const tier of tiers) {
-    const fill = ctx.createLinearGradient(center - treeWidth / 2, height * tier.top, center + treeWidth / 2, height * tier.bottom);
-    fill.addColorStop(0, '#66c88e');
-    fill.addColorStop(.42, '#238a65');
-    fill.addColorStop(1, '#07553f');
+    const fill = ctx.createLinearGradient(center, height * tier.top, center + treeWidth * tier.half * .28, height * tier.bottom);
+    fill.addColorStop(0, '#2f9e5a');
+    fill.addColorStop(.48, '#2c9655');
+    fill.addColorStop(1, '#14532d');
     ctx.fillStyle = fill;
     ctx.beginPath();
     ctx.moveTo(center, height * tier.top);
@@ -79,15 +79,22 @@ function drawTree(ctx, width, height, seed) {
     ctx.fill();
   }
 
-  for (let i = 0; i < 34; i++) {
-    const y = .24 + random() * .54;
-    const half = Math.min(.45, (y - .14) / .68 * .46) * treeWidth;
-    const x = center + (random() * 2 - 1) * half;
-    ctx.fillStyle = i % 3 === 0 ? '#f44852' : '#ffd275';
-    ctx.beginPath();
-    ctx.arc(x, y * height, height * (.005 + random() * .003), 0, Math.PI * 2);
-    ctx.fill();
-  }
+  const ornamentsPerRow = [3, 3, 4, 5, 5, 6, 7, 7];
+  ornamentsPerRow.forEach((count, row) => {
+    const y = .24 + row * .075;
+    const half = Math.max(...tiers.map(tier => {
+      if (y < tier.top || y > tier.bottom) return 0;
+      return treeWidth * tier.half * (y - tier.top) / (tier.bottom - tier.top);
+    }));
+    for (let col = 0; col < count; col++) {
+      const position = (col + .5 + (random() - .5) * .12) / count * 2 - 1;
+      const x = center + position * half * .88;
+      ctx.fillStyle = (row + col) % 2 ? '#ffcf6b' : '#ff3b4a';
+      ctx.beginPath();
+      ctx.arc(x, (y + (random() - .5) * .008) * height, height * (.0095 + random() * .001), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
 
   ctx.fillStyle = '#f9df9b';
   starPath(ctx, center, height * .13, height * .026);
@@ -104,22 +111,33 @@ function drawTree(ctx, width, height, seed) {
 }
 
 function drawText(ctx, width, height, text) {
-  const background = ctx.createLinearGradient(0, 0, width, height);
-  background.addColorStop(0, '#64162a');
-  background.addColorStop(.52, '#981d30');
-  background.addColorStop(1, '#4d1124');
+  ctx.save();
+  ctx.translate(width / 2, height / 2);
+  ctx.scale(width / 2, height / 2);
+  const background = ctx.createRadialGradient(0, 0, 0, 0, 0, 1.15);
+  background.addColorStop(0, '#a12536');
+  background.addColorStop(.63, '#641629');
+  background.addColorStop(1, '#35091b');
   ctx.fillStyle = background;
-  ctx.fillRect(0, 0, width, height);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
+  ctx.fillRect(-1, -1, 2, 2);
+  ctx.restore();
+
+  const lettering = document.createElement('canvas');
+  lettering.width = width;
+  lettering.height = height;
+  const textContext = lettering.getContext('2d');
+  textContext.textAlign = 'center';
+  textContext.textBaseline = 'middle';
   const font = size => `900 ${size}px "PingFang SC", "Noto Sans SC", sans-serif`;
   const label = text.trim() || '2027';
   const maxSize = height * .63;
-  ctx.font = font(maxSize);
-  const widthRatio = width * .85 / Math.max(1, ctx.measureText(label).width);
-  ctx.font = font(Math.min(maxSize, maxSize * widthRatio));
-  ctx.fillStyle = '#fff9ee';
-  ctx.fillText(label, width / 2, height / 2, width * .85);
+  textContext.font = font(maxSize);
+  const widthRatio = width * .85 / Math.max(1, textContext.measureText(label).width);
+  textContext.font = font(Math.min(maxSize, maxSize * widthRatio));
+  textContext.fillStyle = '#fff1c9';
+  textContext.fillText(label, width / 2, height / 2, width * .85);
+  ctx.drawImage(lettering, 0, 0);
+  return lettering;
 }
 
 function assignPhotos({ colors, cols, rows, indices, photoColors, filled }) {
@@ -223,9 +241,16 @@ export async function buildMosaics({ cols, rows, photos, text = '', seed = 2026 
   sampleContext.drawImage(canvas, 0, 0, cols, rows);
   const first = matchColors(sampleContext.getImageData(0, 0, cols, rows).data, cols, rows, photos);
 
+  const lettering = target2 ? null : drawText(ctx, canvas.width, canvas.height, text);
   if (target2) drawCover(ctx, target2, canvas.width, canvas.height);
-  else drawText(ctx, canvas.width, canvas.height, text);
   sampleContext.drawImage(canvas, 0, 0, cols, rows);
   const second = matchColors(sampleContext.getImageData(0, 0, cols, rows).data, cols, rows, photos);
+  second.textMask = null;
+  if (lettering) {
+    sampleContext.clearRect(0, 0, cols, rows);
+    sampleContext.drawImage(lettering, 0, 0, cols, rows);
+    const pixels = sampleContext.getImageData(0, 0, cols, rows).data;
+    second.textMask = Uint8Array.from({ length: cols * rows }, (_, i) => pixels[i * 4 + 3]);
+  }
   return { first, second, star };
 }

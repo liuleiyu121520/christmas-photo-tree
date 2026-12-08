@@ -1,6 +1,6 @@
 import {
-  AdditiveBlending, Color, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh,
-  Matrix4, PlaneGeometry, ShaderMaterial, Vector3,
+  AdditiveBlending, BufferAttribute, BufferGeometry, Color, DynamicDrawUsage,
+  InstancedBufferAttribute, InstancedMesh, Matrix4, PlaneGeometry, Points, ShaderMaterial, Vector3,
 } from 'three';
 import { capacity } from './show.js';
 
@@ -9,10 +9,11 @@ const scale = new Vector3();
 const rotation = new Matrix4();
 const pictureVertex = `
   attribute vec4 tile, ink;
+  attribute vec2 finish;
   varying vec4 vTile, vInk;
-  varying vec2 vUv;
+  varying vec2 vUv, vFinish;
   void main() {
-    vUv = uv; vTile = tile; vInk = ink;
+    vUv = uv; vTile = tile; vInk = ink; vFinish = finish;
     gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.);
   }
 `;
@@ -39,15 +40,17 @@ function place(item, x, y, z, w, h, spin, color, alpha, horizontal = false) {
   item.ink.setXYZW(i, color.r, color.g, color.b, alpha);
 }
 
+function uploadRange(attribute, length) {
+  attribute.clearUpdateRanges();
+  attribute.addUpdateRange(0, length);
+  attribute.needsUpdate = true;
+}
+
 function upload(item) {
   item.mesh.count = item.used;
   if (!item.used) return;
-  item.mesh.instanceMatrix.clearUpdateRanges();
-  item.mesh.instanceMatrix.addUpdateRange(0, item.used * 16);
-  item.mesh.instanceMatrix.needsUpdate = true;
-  item.ink.clearUpdateRanges();
-  item.ink.addUpdateRange(0, item.used * 4);
-  item.ink.needsUpdate = true;
+  uploadRange(item.mesh.instanceMatrix, item.used * 16);
+  uploadRange(item.ink, item.used * 4);
 }
 
 export function makePhotoSparks(scene, photos, textures, random) {
@@ -69,24 +72,31 @@ export function makePhotoSparks(scene, photos, textures, random) {
       fragmentShader: `
         uniform sampler2D atlas;
         varying vec4 vTile, vInk;
-        varying vec2 vUv;
+        varying vec2 vUv, vFinish;
         void main() {
           vec2 edge = abs(vUv-.5);
           float d = max(edge.x,edge.y);
-          float rim = smoothstep(.438,.468,d);
+          float rim = smoothstep(.445,.473,d);
           vec2 inset = .5 / vec2(textureSize(atlas, 0));
           vec2 tileUv = clamp((vUv-.036)/.928,0.,1.);
           vec3 picture = texture(atlas, vTile.xy + inset + tileUv*(vTile.zw-2.*inset)).rgb;
-          vec3 color = mix(picture*.87 + vInk.rgb*.045, vInk.rgb*1.48+.06, rim);
-          gl_FragColor = vec4(color, vInk.a*(1.-smoothstep(.478,.5,d)));
+          vec3 photoColor = mix(picture*.92, vInk.rgb, vFinish.x);
+          float luminance = dot(vInk.rgb, vec3(.2126,.7152,.0722));
+          float rimLight = mix(.67,.84,smoothstep(.29,.45,vFinish.x));
+          vec3 edgeColor = mix(vec3(rimLight), vInk.rgb * (rimLight / max(luminance,.2)), .58);
+          vec3 color = mix(photoColor, edgeColor, rim);
+          color = mix(color, vec3(.96,1.02,1.14), vFinish.y*.36);
+          gl_FragColor = vec4(color, vInk.a*(1.-smoothstep(.485,.5,d)));
         }
       `,
     });
     const item = batch(scene, cards.length, material, 8);
     const tile = new InstancedBufferAttribute(new Float32Array(cards.length * 4), 4);
+    item.finish = new InstancedBufferAttribute(new Float32Array(cards.length * 2), 2).setUsage(DynamicDrawUsage);
     const size = 1 / (texture.userData.perRow ?? 16);
     cards.forEach((photo, i) => tile.setXYZW(i, photo.col * size, 1 - (photo.row + 1) * size, size, size));
     item.geometry.setAttribute('tile', tile);
+    item.geometry.setAttribute('finish', item.finish);
     groups.set(atlas, item);
   }
   const batches = slots.map(photo => groups.get(photo.atlas));
@@ -95,12 +105,77 @@ export function makePhotoSparks(scene, photos, textures, random) {
       total = 0;
       for (const item of groups.values()) item.used = 0;
     },
-    add(x, y, z, size, spin, color, alpha) {
+    add(x, y, z, size, spin, color, alpha, tint, highlight) {
       if (total === capacity) return;
-      place(batches[total++], x, y, z, size, size, spin, color, alpha);
+      const item = batches[total++];
+      item.finish.setXY(item.used, tint, highlight);
+      place(item, x, y, z, size, size, spin, color, alpha);
     },
     update() {
-      for (const item of groups.values()) upload(item);
+      for (const item of groups.values()) {
+        upload(item);
+        if (item.used) uploadRange(item.finish, item.used * 2);
+      }
+    },
+  };
+}
+
+export function makeSparkTrails(scene, dotsPerSpark) {
+  const count = capacity * dotsPerSpark;
+  const geometry = new BufferGeometry();
+  const positions = new BufferAttribute(new Float32Array(count * 3), 3).setUsage(DynamicDrawUsage);
+  const colors = new BufferAttribute(new Float32Array(count * 4), 4).setUsage(DynamicDrawUsage);
+  const sizes = new BufferAttribute(new Float32Array(count), 1).setUsage(DynamicDrawUsage);
+  geometry.setAttribute('position', positions);
+  geometry.setAttribute('ink', colors);
+  geometry.setAttribute('diameter', sizes);
+  const material = new ShaderMaterial({
+    transparent: true, depthWrite: false, blending: AdditiveBlending,
+    uniforms: { pixelHeight: { value: 1 } },
+    vertexShader: `
+      attribute vec4 ink;
+      attribute float diameter;
+      uniform float pixelHeight;
+      varying vec4 vInk;
+      void main() {
+        vInk = ink;
+        vec4 eye = modelViewMatrix * vec4(position,1.);
+        gl_Position = projectionMatrix * eye;
+        gl_PointSize = max(1., pixelHeight * diameter * projectionMatrix[1][1] / (-2.*eye.z));
+      }
+    `,
+    fragmentShader: `
+      varying vec4 vInk;
+      void main() {
+        vec2 p = gl_PointCoord * 2. - 1.;
+        float radius = dot(p,p);
+        float glow = (exp(-4.*radius)*.52 + exp(-14.*radius)*.81) * (1.-smoothstep(.68,1.,radius));
+        gl_FragColor = vec4(vInk.rgb*1.65, vInk.a*glow);
+      }
+    `,
+  });
+  const points = new Points(geometry, material);
+  points.frustumCulled = false;
+  points.renderOrder = 7;
+  scene.add(points);
+  let used = 0;
+  return {
+    reset(pixelHeight) {
+      used = 0;
+      material.uniforms.pixelHeight.value = pixelHeight;
+    },
+    add(x, y, z, size, color, alpha) {
+      if (used === count) return;
+      positions.setXYZ(used, x, y, z);
+      colors.setXYZW(used, color.r, color.g, color.b, alpha);
+      sizes.setX(used++, size);
+    },
+    update() {
+      geometry.setDrawRange(0, used);
+      if (!used) return;
+      uploadRange(positions, used * 3);
+      uploadRange(colors, used * 4);
+      uploadRange(sizes, used);
     },
   };
 }

@@ -3,15 +3,16 @@ import {
   PlaneGeometry, SRGBColorSpace, MathUtils,
 } from 'three';
 import { addAurora, addIceLake, addMountains, addSnow, addStarSky, addTreeStar } from '../../engine/environment.js';
-import { cone, textPoints } from '../../engine/layouts.js';
+import { cone } from '../../engine/layouts.js';
 import { PhotoField } from '../../engine/PhotoField.js';
 import { rng } from '../../engine/random.js';
-import { iceWhite, makeGlow, makePhotoSparks, warmWhite } from './particles.js';
-import { ascent, capacity, flight, height, lakeY, lifetime, rocketPosition } from './show.js';
+import { iceWhite, makeGlow, makePhotoSparks, makeSparkTrails, warmWhite } from './particles.js';
+import { ascent, capacity, finaleCount, flight, headlineCount, height, lakeY, lifetime, rocketPosition } from './show.js';
 
 export const treeCount = 200;
 const { clamp, lerp, smoothstep } = MathUtils;
-const font = '900 150px Arial, "PingFang SC", "Noto Sans SC", sans-serif';
+const font = '900 150px "Arial Black", Arial, "PingFang SC", "Noto Sans SC", sans-serif';
+const tailDelays = [.045, .088, .13];
 
 function addSnowcaps(mountains) {
   mountains.children.slice().forEach((ridge, layer) => {
@@ -36,22 +37,46 @@ function makeLine(scene, value, fallback, count, seed, y, width, lineHeight) {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 260;
-  const context = canvas.getContext('2d');
+  const context = canvas.getContext('2d', { willReadFrequently: true });
   context.font = font;
   const text = value.trim() || fallback;
   const metrics = context.measureText(text);
-  const height = metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent;
-  const glyphWidth = Math.min(1000, metrics.width);
-  let points;
-  try {
-    points = textPoints({ text, count, width: glyphWidth, height, font, seed, stratify: true });
-  } catch {
+  const baseline = (canvas.height + metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2;
+  context.textAlign = 'center';
+  context.lineJoin = 'round';
+  context.lineWidth = 11;
+  context.fillStyle = context.strokeStyle = '#aabfd8';
+  context.strokeText(text, canvas.width / 2, baseline, 1000);
+  context.fillText(text, canvas.width / 2, baseline, 1000);
+  const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+  const rows = [];
+  let left = canvas.width, right = 0;
+  for (let row = 0; row < canvas.height; row++) {
+    const columns = [];
+    for (let column = 0; column < canvas.width; column++) {
+      if (data[(row * canvas.width + column) * 4 + 3] < 128) continue;
+      columns.push(column);
+      left = Math.min(left, column);
+      right = Math.max(right, column);
+    }
+    if (columns.length) rows.push({ row, columns });
+  }
+  if (!rows.length) {
     if (text === fallback) throw new Error('无法绘制结尾祝福文字。');
     return makeLine(scene, fallback, fallback, count, seed, y, width, lineHeight);
   }
-  context.textAlign = 'center';
-  context.fillStyle = '#aabfd8';
-  context.fillText(text, 512, (260 + metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2, 1000);
+  const top = rows[0].row;
+  const bottom = rows.at(-1).row;
+  const glyphWidth = right - left + 1;
+  const centerX = (right + left) / 2;
+  const centerY = (top + bottom) / 2;
+  const random = rng(seed);
+  const points = Array.from({ length: count }, (_, i) => {
+    const { row, columns } = rows[Math.floor((i + random()) * rows.length / count)];
+    const sample = (i * .61803398875 + random() * .22) % 1;
+    const column = columns[Math.floor(sample * columns.length)];
+    return { x: column - centerX, y: centerY - row };
+  });
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
   const material = new MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, opacity: 0 });
@@ -59,15 +84,27 @@ function makeLine(scene, value, fallback, count, seed, y, width, lineHeight) {
   support.renderOrder = 6;
   scene.add(support);
   return {
-    points, y,
+    points, y, glyphWidth,
     layout(stageWidth, pan, reveal) {
-      const fit = Math.min(stageWidth * width / glyphWidth, lineHeight / height);
+      const fit = Math.min(stageWidth * width / glyphWidth, lineHeight / (bottom - top + 1));
       support.scale.set(fit * canvas.width, fit * canvas.height, 1);
-      support.position.set(pan, y, -.16);
+      support.position.set(pan + (canvas.width / 2 - centerX) * fit, y + (centerY - canvas.height / 2) * fit, -.16);
       support.visible = reveal > 0;
-      material.opacity = reveal * .55;
+      material.opacity = reveal * .48;
       return fit;
     },
+  };
+}
+
+function burstPose(age, heart, final, radius, reachLimit) {
+  const { travel, fall } = flight(heart ? Math.max(0, age - 1.42) : Math.min(age, 1.8));
+  const shape = heart ? 1 - (1 - clamp(age / .42, 0, 1)) ** 3 : 0;
+  const reach = travel * 1.5;
+  // 用连续衰减保持 1.5 倍的起爆扩张，接近画幅上限时逐渐收住横向速度。
+  const spread = heart ? travel * .27 : final ? reach : reach / (1 + (reach / reachLimit) ** 4) ** .25;
+  return {
+    spread, rise: heart || final ? spread : spread * 1.16, fall, heart: radius * shape, shape,
+    depth: heart ? .075 * shape + .18 * travel : spread * .62,
   };
 }
 
@@ -111,11 +148,12 @@ export function makeScene(stage, { photos, textures }, params) {
   }
 
   const sparkField = makePhotoSparks(scene, photos, textures, rng(params.seed + 126));
+  const trails = makeSparkTrails(scene, tailDelays.length);
   const lights = makeGlow(scene, 720);
   const reflections = makeGlow(scene, 48, true);
   const lines = [
-    makeLine(scene, params.text, 'MERRY CHRISTMAS', 232, params.seed + 630, 1.75, .84, 1.42),
-    makeLine(scene, params.name, '2026', 68, params.seed + 637, -.03, .61, .62),
+    makeLine(scene, params.text, 'MERRY CHRISTMAS', headlineCount, params.seed + 630, 1.91, .85, params.text.trim() ? 2.28 : 3.66),
+    makeLine(scene, params.name, '2026', finaleCount - headlineCount, params.seed + 637, -.24, .61, .8),
   ];
 
   function render(time, events, accent, dt, cinematic) {
@@ -149,6 +187,7 @@ export function makeScene(stage, { photos, textures }, params) {
     lights.reset(time);
     reflections.reset(time);
     sparkField.reset();
+    trails.reset(stage.renderer.domElement.height);
     reflections.add(treeX, lakeY + .018, 5.1, 3.4, 13, iceWhite, .17 + accent * .12);
     for (const { index, phase } of bulbs) {
       const i = index * 3;
@@ -161,6 +200,9 @@ export function makeScene(stage, { photos, textures }, params) {
 
     const finalReveal = cinematic ? smoothstep(time, 25.55, 26.86) : 0;
     const titleFits = lines.map(line => line.layout(width, pan, finalReveal));
+    const sweep = (time - 26.6) / 1.2;
+    const sweepX = lerp(-.13, 1.13, sweep);
+    const titleWidth = lines[0].glyphWidth * titleFits[0];
     let visibleSparks = 0;
     // 先绘制结尾和较新的烟花，对象池满时保留正在炸开的部分。
     for (let eventIndex = events.length - 1; eventIndex >= 0; eventIndex--) {
@@ -184,7 +226,7 @@ export function makeScene(stage, { photos, textures }, params) {
       const fade = Math.max(0, 1 - age / 1.62);
       if (fade > 0) {
         const flash = Math.exp(-age * 7);
-        lights.add(x, y, burst.depth, .85 + age * 2.9, .85 + age * 2.9, burst.color, flash * .64);
+        lights.add(x, y, burst.depth, 1.18 + age * 2.9, 1.18 + age * 2.9, burst.color, flash * .88);
         reflections.add(x, lakeY + .024, 6 + y * 1.36, 2.8 + age * 1.5, 15, burst.color, fade * .63);
       }
 
@@ -192,53 +234,67 @@ export function makeScene(stage, { photos, textures }, params) {
       const final = burst.kind === 'final';
       const life = heart ? clamp((age - 1.42) / 1.13, 0, 1) : clamp(age / 1.8, 0, 1);
       if (life >= 1 && !final) continue;
-      const motion = flight(heart ? Math.max(0, age - 1.42) : Math.min(age, 1.8));
-      const shape = 1 - (1 - clamp(age / .42, 0, 1)) ** 3;
-      const radius = Math.min(width * .205, 2.38);
-      let alpha = 1 - life ** 1.13;
+      const radius = Math.min(width * (burst.climax ? .129 : .205), 2.38);
+      const reachLimit = width * (burst.climax ? .135 : .2) / 5.5;
+      const motion = burstPose(age, heart, final, radius, reachLimit);
+      const isFlying = !heart || age < .55 || age > 1.42;
+      const tails = isFlying && age < (final ? .85 : lifetime)
+        ? tailDelays.map(delay => age > delay ? burstPose(age - delay, heart, final, radius, reachLimit) : null)
+        : [];
+      const reveal = smoothstep(age, 0, .09);
+      const visibility = reveal * (1 - life) ** (heart ? .95 : 1.58);
+      const flightSize = (heart ? .22 : .35) * 1.6 * (1 - life * .6) * (.60 + .40 * reveal);
       const depth = burst.depth;
 
       for (const [i, spark] of burst.sparks.entries()) {
         if (visibleSparks === capacity) break;
-        let px = x + spark.vx * motion.travel;
-        let py = y + spark.vy * motion.travel + motion.fall;
-        let pz = depth + spark.vz * motion.travel;
+        let px = x + spark.vx * motion.spread + spark.hx * motion.heart;
+        let py = y + spark.vy * motion.rise + spark.hy * motion.heart + motion.fall;
+        let pz = depth + spark.vz * motion.depth;
         const power = .65 + .35 * Math.sin(time * 4.8 + spark.phase);
-        let size = (heart ? .22 : .35) * spark.scale * (1 - life * .6);
+        let size = flightSize * spark.scale * (heart ? .64 + .36 * motion.shape : 1);
         let spin = spark.spin * (age * .65 + .16);
         let color = burst.color;
-        if (heart) {
-          px = x + spark.hx * radius * shape + spark.vx * motion.travel * .27;
-          py = y + spark.hy * radius * shape + motion.fall + spark.vy * motion.travel * .27;
-          pz = depth + spark.vz * (.075 * shape + .18 * motion.travel);
-          size *= .64 + .36 * shape;
-        }
+        let alpha = visibility;
+        let assemble = 0;
+        let highlight = 0;
         if (final) {
-          const assemble = smoothstep(time, 25 + spark.delay, 26.83 + spark.delay * .4);
-          const lineIndex = i < 232 ? 0 : 1;
+          assemble = smoothstep(time, 25 + spark.delay, 26.83 + spark.delay * .4);
+          const lineIndex = i < headlineCount ? 0 : 1;
           const line = lines[lineIndex];
-          const point = (lineIndex ? i - 232 : i) * 3;
+          const point = line.points[lineIndex ? i - headlineCount : i];
           const fit = titleFits[lineIndex];
-          px = lerp(px, pan + line.points[point] * fit, assemble);
-          py = lerp(py, line.y + line.points[point + 1] * fit, assemble);
+          const targetX = point.x * fit;
+          px = lerp(px, pan + targetX, assemble);
+          py = lerp(py, line.y + point.y * fit, assemble);
           pz = lerp(pz, .02 + .1 * spark.scale, assemble);
-          const tileSize = clamp(fit * 15, .06, .16);
-          size = lerp(.28 * spark.scale, tileSize * spark.scale * (.91 + .09 * power), assemble);
+          const tileSize = clamp(fit * 15.5, .07, lineIndex ? .16 : .4);
+          size = lerp(size, tileSize * spark.scale * (.91 + .09 * power), assemble);
           spin *= 1 - assemble;
-          alpha = lerp(.88, .78 + power * .22, assemble);
+          alpha = lerp(reveal * .8, .75 + power * .25, assemble);
           color = lineIndex ? warmWhite : iceWhite;
+          if (sweep >= 0 && sweep <= 1) {
+            highlight = (1 - smoothstep(Math.abs(.5 + targetX / titleWidth - sweepX), .012, .106)) * assemble;
+          }
         }
-        sparkField.add(px, py, pz, size, spin, color, alpha);
+        sparkField.add(px, py, pz, size, spin, color, alpha, lerp(.45, .29, assemble), highlight);
         visibleSparks++;
 
-        if (!final && i % 3 === 0 && age < .74) {
-          const glint = .078 + .07 * power;
-          lights.add(px - spark.vx * .033, py - spark.vy * .033, pz - .04,
-            glint, glint, burst.color, alpha * (.47 + power * .32));
+        for (let n = 0; n < tails.length; n++) {
+          const tail = tails[n];
+          if (!tail) continue;
+          const tx = x + spark.vx * tail.spread + spark.hx * tail.heart;
+          const ty = y + spark.vy * tail.rise + spark.hy * tail.heart + tail.fall;
+          const dx = px - tx, dy = py - ty;
+          const distance = Math.hypot(dx, dy);
+          const extension = Math.max(0, size * (.67 + n * .29) / Math.max(distance, .018) - 1);
+          trails.add(tx - dx * extension, ty - dy * extension, depth + spark.vz * tail.depth - .08,
+            size * (.64 - n * .14), burst.color, alpha * (1 - assemble) * (.94 - n * .22));
         }
       }
     }
     sparkField.update();
+    trails.update();
     lights.update();
     reflections.update();
     return visibleSparks;

@@ -2,7 +2,7 @@ import { gsap } from 'gsap';
 import { cone, sphereScatter } from '../../engine/layouts.js';
 import { rng } from '../../engine/random.js';
 
-export const count = 500;
+export const count = 800;
 export const duration = 20;
 export const gripTime = .65;
 export const releaseTime = .6;

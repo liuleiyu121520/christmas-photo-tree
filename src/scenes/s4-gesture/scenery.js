@@ -14,11 +14,13 @@ export function createScenery(scene, camera, field, seed) {
     .replace('*fade, 1.);', '*fade*intensity, 1.);');
   const snow = addSnow(scene, { count: 640, width: 29, height: 25, depth: 25, seed: seed + 88 });
   const lake = addIceLake(scene, { y: -4.18, size: 65 });
-  const star = addTreeStar(scene, { radius: .43, color: '#ffe2a3' });
+  const star = addTreeStar(scene, { radius: .43, color: '#fff5df', crisp: true });
+  const cross = star.getObjectByName('rays');
   star.position.y = 4.09;
-  star.children[0].material.color.multiplyScalar(.39);
-  star.children[1].scale.setScalar(.64);
-  star.children[2].visible = false;
+  // 给极光叠加留出亮度余量，避免星面的尖角被全屏辉光抹平。
+  star.children[0].material.color.multiplyScalar(.82);
+  cross.material.uniforms.hue.value.multiplyScalar(.82);
+  cross.scale.setScalar(.94);
   const rings = Array.from({ length: 3 }, () => {
     const material = new MeshBasicMaterial({
       color: '#79c3ff', side: DoubleSide, transparent: true, depthWrite: false, blending: AdditiveBlending,
@@ -84,7 +86,7 @@ export function createScenery(scene, camera, field, seed) {
     star.visible = spread < .15;
     star.scale.setScalar(Math.max(.001, 1 - spread / .15));
     star.quaternion.copy(camera.quaternion);
-    star.children[1].rotation.z = time * .19;
+    cross.rotation.z = .18 + time * .19;
     lights.rotation.y = field.mesh.rotation.y;
     lights.visible = spread < .42;
     lightsMaterial.uniforms.time.value = time;
