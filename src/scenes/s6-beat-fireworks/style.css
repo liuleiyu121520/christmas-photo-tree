@@ -1,0 +1,44 @@
+.beat-fireworks > canvas { cursor: crosshair; touch-action: manipulation; }
+
+.beat-fireworks .fireworks-start {
+  position: absolute;
+  top: 46%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: .88rem 1.35rem;
+  max-width: calc(100% - 2rem);
+  color: #e6f2ff;
+  background: #101d35ec;
+  border: 1px solid #a6c9f294;
+  border-radius: .3rem;
+  font: 600 .88rem/1.3 system-ui, sans-serif;
+  letter-spacing: .04em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.beat-fireworks .fireworks-start:hover { background: #24385a; }
+.beat-fireworks .fireworks-start:focus-visible,
+.beat-fireworks .stage-controls button:focus-visible { outline: 2px solid #def4ff; outline-offset: 3px; }
+.beat-fireworks .stage-hint {
+  max-width: calc(100% - 1.8rem);
+  color: #d4e5fccc;
+  font-size: .72rem;
+  line-height: 1.5;
+  text-shadow: 0 1px 5px #050813;
+}
+.beat-fireworks .stage-status { bottom: 3.5rem; max-width: calc(100% - 1.8rem); }
+.beat-fireworks .stage-debug { top: auto; bottom: max(3.5rem, env(safe-area-inset-bottom)); }
+.beat-fireworks .fireworks-count {
+  position: absolute;
+  bottom: max(4.8rem, env(safe-area-inset-bottom));
+  left: .8rem;
+  background: #050916da;
+  color: #e4edfb;
+  padding: .27rem .4rem;
+  font: .7rem ui-monospace, monospace;
+  pointer-events: none;
+}
+.beat-fireworks.capturing :is(.stage-controls, .stage-hint, .stage-status, .stage-debug, .fireworks-start, .fireworks-count) {
+  display: none;
+}
+.fireworks-error { color: #ffde9e; }

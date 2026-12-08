@@ -1,0 +1,36 @@
+.mosaic > canvas {
+  cursor: grab;
+}
+
+.mosaic > canvas:active {
+  cursor: grabbing;
+}
+
+.mosaic > canvas[tabindex] {
+  touch-action: none;
+}
+
+.mosaic > canvas:focus-visible {
+  outline: 2px solid #b7cbf6;
+  outline-offset: -2px;
+}
+
+.mosaic .stage-hint {
+  padding: .42rem .55rem;
+  border-radius: .25rem;
+  background: #080d20dd;
+}
+
+.mosaic .stage-controls > button:first-child {
+  background: #1c3359ed;
+  border-color: #98bdea92;
+}
+
+.mosaic .stage-controls > button:disabled {
+  cursor: default;
+  opacity: .65;
+}
+
+.mosaic.capturing :is(.stage-controls, .stage-hint, .stage-status, .stage-debug) {
+  visibility: hidden;
+}

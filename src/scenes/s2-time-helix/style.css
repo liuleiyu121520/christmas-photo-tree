@@ -1,0 +1,58 @@
+.time-helix.is-interactive > canvas { touch-action: none; }
+.time-helix > canvas:focus-visible { outline: 2px solid #a9d9ff; outline-offset: -2px; }
+
+.time-helix .stage-hint {
+  bottom: max(5.9rem, calc(env(safe-area-inset-bottom) + 5rem));
+  inset-inline: .8rem;
+  text-align: center;
+  color: #bccce3;
+  font-size: .72rem;
+  text-shadow: 0 1px 6px #050811;
+  pointer-events: none;
+}
+
+.time-helix .stage-status { bottom: 8rem; }
+.time-helix .stage-debug { top: auto; bottom: .65rem; }
+
+.helix-scrubber {
+  position: absolute;
+  inset-inline: max(5%, env(safe-area-inset-left));
+  bottom: max(2.2rem, calc(env(safe-area-inset-bottom) + 1.3rem));
+  padding: .15rem .55rem .42rem;
+  background: #060c1eec;
+  border: 1px solid #9bbce53e;
+  border-radius: .45rem;
+}
+
+.helix-scrubber input {
+  display: block;
+  width: 100%;
+  height: 1.65rem;
+  margin: 0;
+  accent-color: #a6d7ff;
+  cursor: pointer;
+}
+
+.helix-months {
+  display: flex;
+  justify-content: space-between;
+  gap: 0;
+}
+
+.helix-months button {
+  flex: 1 1 0;
+  padding: .2rem 0;
+  border: 0;
+  color: #bccce3;
+  background: transparent;
+  font: 500 clamp(.58rem, 2.75cqw, .74rem) system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.helix-months button:disabled { color: #8290aa; cursor: default; }
+.helix-months button[aria-current="true"],
+.helix-months button:hover:not(:disabled) { color: #fff1d0; }
+.helix-scrubber :focus-visible { outline: 2px solid #a9d9ff; outline-offset: 2px; }
+
+.time-helix.is-capturing > :is(.stage-controls, .stage-hint, .stage-status, .stage-debug, .helix-scrubber) { display: none; }
