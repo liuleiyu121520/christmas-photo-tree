@@ -9,6 +9,7 @@ import { loadPhotos } from '../../engine/loadPhotos.js';
 import { assetUrl, readParams } from '../../engine/params.js';
 import { PhotoField } from '../../engine/PhotoField.js';
 import { startRecording, stopRecording } from '../../engine/recorder.js';
+import { createEmbed } from '../../engine/embed.js';
 import { createStage } from '../../engine/stage.js';
 import { createSceneTimeline } from '../../engine/timeline.js';
 import { createUI } from '../../engine/ui.js';
@@ -469,6 +470,7 @@ async function run() {
   stage.onFrame(draw);
   message.remove();
   if (interact) timeline.play(0);
+  createEmbed({ stage, timeline });
   stage.start();
 }
 

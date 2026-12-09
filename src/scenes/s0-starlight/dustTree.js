@@ -302,6 +302,9 @@ export function createDustTree(tree, reflections, { photos, textures, seed, comp
         uniform float instant, landing, resolutionHeight, focusAmount, focusDepth, focusAspect;
         uniform float glintPulse, captureGlow, pointScale, snowCover, overheadGrade;
         uniform vec3 focusDisc;
+        #ifdef S0_EMBED_DISSOLVE
+          uniform float sceneDissolve;
+        #endif
         varying vec3 ink;
         varying float opacity, softness;
         void main() {
@@ -347,6 +350,16 @@ export function createDustTree(tree, reflections, { photos, textures, seed, comp
             ink = mix(ink, luminance * vec3(.94,.99,1.07), .20 * ridge * overheadGrade);
             ink *= 1. + overheadGrade * mix(-.15,.20,ridge);
             if (timing.x < 0.) opacity *= overheadGrade;
+          #endif
+          #ifdef S0_EMBED_DISSOLVE
+            float wind = smoothstep(0., 1., sceneDissolve);
+            vec3 outward = normalize(vec3(
+              end.x * .30 + (grain.x - .5) * .70,
+              .45 + grain.y * .90,
+              end.z * .30 + (grain.y - .5) * .70
+            ));
+            p += outward * wind * (1.6 + grain.x * 2.8);
+            p += vec3(wind * wind * 1.4, wind * 1.5, 0.);
           #endif
           #ifdef ICE_MIRROR
             p.y *= -.34;
@@ -394,6 +407,9 @@ export function createDustTree(tree, reflections, { photos, textures, seed, comp
                 if (delta < .015) opacity *= 1.-overPhoto*focusAmount;
               }
             }
+          #endif
+          #ifdef S0_EMBED_DISSOLVE
+            opacity *= 1. - smoothstep(.38, 1., sceneDissolve);
           #endif
           if (opacity < .002 || view.z > -.09) {
             gl_Position = vec4(2.,2.,2.,1.);

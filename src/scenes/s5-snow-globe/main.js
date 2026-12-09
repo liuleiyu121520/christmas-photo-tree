@@ -9,6 +9,7 @@ import { loadPhotos } from '../../engine/loadPhotos.js';
 import { readParams } from '../../engine/params.js';
 import { PhotoField } from '../../engine/PhotoField.js';
 import { startRecording, stopRecording } from '../../engine/recorder.js';
+import { createEmbed } from '../../engine/embed.js';
 import { createStage } from '../../engine/stage.js';
 import { createSceneTimeline } from '../../engine/timeline.js';
 import { createUI } from '../../engine/ui.js';
@@ -160,7 +161,7 @@ async function run() {
         .to(track, { caption: 1, duration: .95, ease: 'sine.out' }, 18.84);
     },
   });
-  let capture = false;
+  let capture = false, player;
   let step = 0;
   let accumulator = 0;
   let idleTime = 0;
@@ -226,20 +227,24 @@ async function run() {
     async onRecord() {
       if (capture) return;
       ui.recordButton.disabled = true;
-      let recordingStarted = false;
+      let recordingStarted = false, playbackStarted = false;
       try {
-        const { context, audioNode } = await loadMusic();
-        await context.resume();
+        player ??= await loadMusic();
+        await player.context.resume();
         capture = true;
         viewport.classList.add('capturing');
         timeline.pause(0, false);
         draw(0);
         composer.render(0);
-        startRecording({ canvas, audioNode });
+        startRecording({ canvas, audioNode: player.audioNode });
         recordingStarted = true;
+        await player.play(0);
+        playbackStarted = true;
         timeline.restart();
       } finally {
-        if (!recordingStarted) {
+        if (!playbackStarted) {
+          player?.pause();
+          if (recordingStarted) await stopRecording().catch(() => {});
           capture = false;
           viewport.classList.remove('capturing');
           ui.recordButton.disabled = false;
@@ -288,6 +293,7 @@ async function run() {
     if (!capture) return;
     requestAnimationFrame(async () => {
       try {
+        player?.pause();
         await stopRecording();
       } catch (error) {
         ui.status.textContent = error.message;
@@ -370,6 +376,7 @@ async function run() {
 
   loading.remove();
   stage.onFrame(draw);
+  createEmbed({ stage, timeline });
   stage.start();
 }
 

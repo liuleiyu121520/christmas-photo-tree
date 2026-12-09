@@ -1,32 +1,33 @@
 <!doctype html>
 <html lang="zh-CN">
   <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="asset-root" content="./">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#070d1c">
     <link rel="icon" href="data:,">
-    <title>照片圣诞特效 · 六种玩法</title>
-    <script type="module" src="/src/home/main.js"></script>
+    <title>照片圣诞 · 星光绘树</title>
+    <script type="module" src="/src/shell/main.js"></script>
   </head>
   <body>
-    <main class="home">
-      <header>
-        <h1>照片圣诞特效 <span>·</span> 六种玩法</h1>
-      </header>
-      <ul class="scenes" aria-label="圣诞特效方案">
-        <li>
-          <article>
-            <span class="number">S0</span>
-            <h2>星光绘树（旗舰）</h2>
-            <p>水晶星掠过冰湖，把照片化作银蓝星尘，一圈圈绘成圣诞树。</p>
-            <div class="actions">
-              <a href="./scenes/s0-starlight/index.html" aria-label="星光绘树（旗舰），互动玩">互动玩</a>
-              <a href="./scenes/s0-starlight/index.html?record=1" aria-label="星光绘树（旗舰），录视频">录视频</a>
-            </div>
-          </article>
-        </li>
-      </ul>
-      <p class="photo-info"><span id="photo-count" role="status">正在读取照片数量</span><span>在 <code>photos/</code> 放照片后运行 <code>npm run photos</code></span></p>
+    <main id="stage-host" data-phase="loading" aria-label="圣诞场景">
+      <iframe id="scene-frame" title="星光绘树" allow="autoplay; fullscreen" allowfullscreen></iframe>
+      <canvas id="stardust" aria-hidden="true" hidden></canvas>
+      <div id="loading" role="status" aria-label="场景加载中"></div>
     </main>
+    <nav id="switcher" aria-label="切换圣诞场景">
+      <div id="scrollport">
+        <div id="tabs">
+          <span id="slider" aria-hidden="true"></span>
+          <canvas id="trail" aria-hidden="true" hidden></canvas>
+        </div>
+      </div>
+      <button id="sound" type="button" aria-label="开启声音" aria-pressed="false" title="开启声音">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M11 5 6 9H3v6h3l5 4z"/>
+          <path class="muted" d="m16 9 5 6m0-6-5 6"/>
+          <path class="audible" d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>
+        </svg>
+      </button>
+    </nav>
   </body>
 </html>

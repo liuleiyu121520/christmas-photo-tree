@@ -6,6 +6,7 @@ import { addStarSky, addTreeStar } from '../../engine/environment.js';
 import { loadPhotos } from '../../engine/loadPhotos.js';
 import { readParams } from '../../engine/params.js';
 import { startRecording, stopRecording } from '../../engine/recorder.js';
+import { createEmbed } from '../../engine/embed.js';
 import { createStage } from '../../engine/stage.js';
 import { createSceneTimeline } from '../../engine/timeline.js';
 import { createUI } from '../../engine/ui.js';
@@ -280,6 +281,7 @@ async function run() {
     caption(smoothstep(time, 10.04, 10.92) * (1 - smoothstep(time, 12.65, 13.10)));
   });
   message.remove();
+  createEmbed({ stage, timeline });
   stage.start();
 }
 

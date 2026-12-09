@@ -329,6 +329,7 @@ function lineMaterial(color, bell = false) {
 export function createOrnaments(group, { photos, textures, seed = 2026 }) {
   const random = rng(seed + 401);
   const root = new Group();
+  root.name = 'S0 ornaments';
   group.add(root);
   const materials = [];
   const photoMaterials = [];

@@ -55,67 +55,6 @@ function makeTexture(canvas) {
   return texture;
 }
 
-function makeTelemetry(portrait) {
-  const canvas = makeCanvas(portrait ? 880 : 1100, 48);
-  const context = canvas.getContext('2d');
-  const texture = makeTexture(canvas);
-  const bounds = portrait ? [.30, .002, .975, .018] : [.535, .012, .975, .047];
-  const material = new ShaderMaterial({
-    uniforms: { image: { value: texture }, opacity: { value: 1 }, bounds: { value: bounds } },
-    transparent: true,
-    depthTest: false,
-    depthWrite: false,
-    toneMapped: false,
-    vertexShader: `
-      varying vec2 vUv;
-      uniform vec4 bounds;
-      void main() {
-        vUv = uv;
-        gl_Position = vec4(mix(bounds.xy, bounds.zw, uv) * 2. - 1., 0., 1.);
-      }
-    `,
-    fragmentShader: `
-      uniform sampler2D image;
-      uniform float opacity;
-      varying vec2 vUv;
-      void main() {
-        vec4 glyph = texture2D(image, vUv);
-        gl_FragColor = vec4(glyph.rgb, glyph.a * opacity * .25);
-      }
-    `,
-  });
-  const mesh = new Mesh(new PlaneGeometry(2, 2), material);
-  mesh.name = 'S0 terminal telemetry';
-  mesh.renderOrder = 1004;
-  mesh.frustumCulled = false;
-  let previous = '';
-  return {
-    mesh,
-    update(telemetry, opacity) {
-      const points = Math.round(telemetry.points ?? 0).toLocaleString('en-US');
-      const photos = Math.round(telemetry.photos ?? 0);
-      const bpm = Math.round(telemetry.bpm ?? 0);
-      const beat = String(Math.max(0, Math.floor(telemetry.beat ?? 0))).padStart(3, '0');
-      const yaw = Number(telemetry.yaw ?? 0).toFixed(1);
-      const pitch = Number(telemetry.pitch ?? 0).toFixed(1);
-      const radius = Number.isFinite(telemetry.radius) ? ` · R ${telemetry.radius.toFixed(1)}` : '';
-      const next = `PTS ${points} · PHOTOS ${photos} · BPM ${bpm} · BEAT ${beat} · CAM θ${yaw}° φ${pitch}°${radius}`;
-      if (next !== previous) {
-        previous = next;
-        context.clearRect(0, 0, canvas.width, canvas.height);
-        context.textAlign = 'right';
-        context.textBaseline = 'middle';
-        context.font = `${portrait ? 25 : 28}px "SF Mono", Menlo, monospace`;
-        context.fillStyle = '#9fe8ff';
-        context.fillText(next, canvas.width - 5, canvas.height / 2, canvas.width - 10);
-        texture.needsUpdate = true;
-      }
-      mesh.visible = opacity > .001;
-      material.uniforms.opacity.value = opacity;
-    },
-  };
-}
-
 export function createTerminal(scene, { width, height, portrait = false }) {
   const bounds = portrait ? [.025, .693, .48, .93] : [.032, .425, .312, .882];
   const size = (portrait ? 14 : 17) * .9;
@@ -195,8 +134,6 @@ export function createTerminal(scene, { width, height, portrait = false }) {
   mesh.renderOrder = 1000;
   mesh.frustumCulled = false;
   scene.add(mesh);
-  const telemetry = makeTelemetry(portrait);
-  scene.add(telemetry.mesh);
 
   const lengths = snippets.map(line => line.length + 1);
   const prefix = [0];
@@ -273,7 +210,7 @@ export function createTerminal(scene, { width, height, portrait = false }) {
     previousRows = '';
   }
 
-  function update(time, opacity = 1, data = {}) {
+  function update(time, opacity = 1) {
     const position = positionAt(time);
     const currentIndex = indexAt(position);
     const booting = time <= 1;
@@ -317,7 +254,6 @@ export function createTerminal(scene, { width, height, portrait = false }) {
     uniforms.shake.value = pulse * (2 + 2 * Math.abs(Math.sin(time * 113))) * Math.sin(time * 57) / width;
     uniforms.opacity.value = opacity;
     mesh.visible = opacity > .001;
-    telemetry.update(data, opacity);
   }
 
   setEvents([]);

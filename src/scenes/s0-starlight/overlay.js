@@ -192,7 +192,7 @@ export function createOverlay(scene, { text = '', name = '', portrait = false } 
   return {
     ready,
     setTerminalEvents: terminal.setEvents,
-    update(time, interactiveFocus = 0, terminalTime = time, telemetry, shot = null) {
+    update(time, interactiveFocus = 0, terminalTime = time, shot = null) {
       const entrance = ease((time - 8.5) / 1);
       const departure = (1 - ease((time - 10) / .5)) ** 3;
       const returnFade = ease((time - greetingReturn) / .29);
@@ -211,7 +211,7 @@ export function createOverlay(scene, { text = '', name = '', portrait = false } 
       shade.material.uniforms.opacity.value = shadeOpacity;
       const codeFade = Math.max(1 - ease((time - 22.5) / .65), ease((time - 28) / .8))
         * interactiveFade * (1 - ease(shot?.closeAmount ?? 0));
-      terminal.update(terminalTime, codeFade, telemetry);
+      terminal.update(terminalTime, codeFade);
       const firstAppearance = entrance * departure;
       const visible = Math.max(firstAppearance, returnFade) * decorationFade;
       greeting.visible = visible > .001;

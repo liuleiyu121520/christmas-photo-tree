@@ -1,6 +1,7 @@
 import { ACESFilmicToneMapping, Group, MathUtils, Raycaster, Scene, Vector2, Vector3 } from 'three';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { loadMusic, playChime } from '../../engine/audio.js';
+import { createEmbed, isEmbedded } from '../../engine/embed.js';
 import { loadPhotos } from '../../engine/loadPhotos.js';
 import { readParams } from '../../engine/params.js';
 import { createStage } from '../../engine/stage.js';
@@ -8,6 +9,7 @@ import { createSceneTimeline } from '../../engine/timeline.js';
 import { createCameraPath, ease, filmDuration as duration, flight, glideRange, greetingReturn, maxAimHeight, minAimHeight, orbit, power2, treeTime } from './camera.js';
 import { createCrystalStar } from './crystalStar.js';
 import { createDustTree } from './dustTree.js';
+import { createS0Dissolve } from './dissolve.js';
 import { createFireflies } from './fireflies.js';
 import { createInteraction } from './interaction.js';
 import { createMeteors } from './meteors.js';
@@ -36,10 +38,7 @@ async function prepareMusic() {
     const nearest = beats.map(beat => beat + musicEntry).sort((a, b) => Math.abs(a - targetLanding) - Math.abs(b - targetLanding))[0];
     if (Math.abs(nearest - targetLanding) <= .30) landing = nearest;
   }
-  const intervals = beats.slice(1).map((beat, i) => beat - beats[i]).sort((a, b) => a - b);
-  const typicalBeat = intervals[intervals.length >> 1] || .6;
-  const bpm = player?.bpm ?? Math.round(60 / typicalBeat);
-  return { player, landing, bpm, rhythmAt: createRhythm(musicEntry, landing, beats, player?.duration) };
+  return { player, landing, rhythmAt: createRhythm(musicEntry, landing, beats, player?.duration) };
 }
 
 function button(parent, text, className = '') {
@@ -124,7 +123,7 @@ async function run() {
   const captionPass = new RenderPass(captions, camera);
   captionPass.clear = false;
   composer.insertPass(captionPass, 2);
-  const [assets, { player, landing, bpm, rhythmAt }] = await Promise.all([
+  const [assets, { player, landing, rhythmAt }] = await Promise.all([
     loadPhotos(), prepareMusic(), overlay.ready,
   ]);
   const tree = new Group();
@@ -139,6 +138,8 @@ async function run() {
   const dust = createDustTree(tree, reflections, {
     ...assets, photos: assets.photos.slice(0, 240), seed: params.seed, compact, hero: ornaments.hero, landing,
   });
+  const embedded = isEmbedded();
+  const dissolver = embedded ? createS0Dissolve({ tree, reflections }) : null;
   const ribbon = createRibbon(tree, reflections);
   const star = createCrystalStar(scene);
   const [hero, nearby, top] = chooseTour(ornaments, journey, landing);
@@ -159,7 +160,7 @@ async function run() {
   const ribbonGlide = { amount: 0, progress: 0, direction: 1 };
   const automaticGlide = glideRange(nearby, top);
   const viewFrame = { basePitch: 0, baseHeight: 2.4, worldSpan: 8 };
-  let clickShot, sound = false, captureSession, captureStart, played = 0, endedAt;
+  let clickShot, sound = false, shellSound = false, captureSession, captureStart, played = 0, endedAt;
   let arming = false, captureArmed = false, captureClosing = false;
   const orbitEnabled = () => interactive && !captureArmed && !captureSession && !captureClosing;
 
@@ -219,7 +220,7 @@ async function run() {
     },
     onBlank() {
       if (clickShot) leavePhoto();
-      else if (!sound && params.t === null && shotView.amount < .1 && !interaction.view) void restart();
+      else if (!embedded && !sound && params.t === null && shotView.amount < .1 && !interaction.view) void restart();
     },
   }) : null;
 
@@ -357,7 +358,7 @@ async function run() {
       await player?.context.resume();
       player?.pause();
       photoAudio?.pause();
-      sound = Boolean(player);
+      sound = Boolean(player) && (!embedded || shellSound);
       played = 0;
       endedAt = undefined;
       if (capture) {
@@ -367,7 +368,7 @@ async function run() {
         const session = startSceneRecording(canvas, player?.audioNode);
         captureSession = session;
         captureStart = performance.now() / 1000;
-        photoAudio?.play(0);
+        if (sound) photoAudio?.play(0);
         void session.finished.catch(error => {
           if (captureSession === session) {
             clearRecording();
@@ -380,7 +381,7 @@ async function run() {
         controls.classList.add('s0-recording');
       } else {
         timeline.play(0);
-        photoAudio?.play(0);
+        if (sound) photoAudio?.play(0);
       }
     } catch (error) {
       if (capture && !captureSession) timeline.play();
@@ -398,7 +399,6 @@ async function run() {
   }
 
   let meter, count = 0, from;
-  const telemetry = { points: dust.count, photos: assets.photos.length, bpm, beat: 0, yaw: 0, pitch: 0 };
   if (params.debug) {
     meter = document.createElement('output');
     meter.className = 'stage-debug';
@@ -413,6 +413,7 @@ async function run() {
     subject.center.applyMatrix4(tree.matrixWorld);
   }
   stage.onFrame((dt, now) => {
+    dissolver?.update(now);
     // A slow frame may skip a visual sample, but should never lengthen the recording.
     if (captureSession && !captureClosing) timeline.time(MathUtils.clamp(now - captureStart, 0, duration));
     const time = timeline.time();
@@ -424,7 +425,7 @@ async function run() {
       while (played < audioCues.length && time >= audioCues[played][0]) {
         void audioCues[played++][1]().catch(error => { status.textContent = error.message; });
       }
-      if (time >= duration) player.pause();
+      if (time >= duration && !embedded) player.pause();
     }
 
     if (clickShot?.leaving !== undefined && now - clickShot.leaving >= .95) closePhotoVisit(true);
@@ -519,10 +520,6 @@ async function run() {
     const featuredAmount = orb === first ? 1 - (focus?.blend ?? 0) : (focus?.blend ?? 0);
     ornaments.update(liveTime, amount > 0 ? orb ?? first : null, amount, !manual, focusDepth, memoryWave, { featuredAmount });
     journey.update(liveTime, camera, canvas.height, focus, memoryWave);
-    telemetry.beat = rhythm.beat;
-    telemetry.yaw = (MathUtils.radToDeg(Math.atan2(camera.position.x, camera.position.z)) + 360) % 360;
-    telemetry.pitch = MathUtils.radToDeg(Math.asin(MathUtils.clamp(camera.matrixWorld.elements[9], -1, 1)));
-    if (params.debug) telemetry.radius = Math.hypot(camera.position.x, camera.position.z);
     const signature = manual ? 0 : ease((time - 23.05) / .4) * (1 - ease((time - 24.12) / .40));
     let framingTarget;
     if (canAdjustView) {
@@ -535,7 +532,7 @@ async function run() {
         framingTarget = MathUtils.clamp(Math.min(heightFade, zoomFade), 0, 1);
       }
     }
-    overlay.update(time, manual ? amount : 0, liveTime, telemetry, {
+    overlay.update(time, manual ? amount : 0, liveTime, {
       closeAmount: amount, signature, framingTarget, frameDelta: dt,
     });
     if (time >= duration && captureSession) void finishRecording(true);
@@ -553,6 +550,27 @@ async function run() {
 
   loading.remove();
   if (params.t === null) timeline.play(0);
+  createEmbed({
+    stage, timeline,
+    onDissolve: () => dissolver?.start(),
+    async onSound(on) {
+      shellSound = on;
+      if (!on || !player) {
+        sound = false;
+        player?.pause();
+        photoAudio?.pause();
+        return;
+      }
+      await player.context.resume();
+      if (!shellSound) return;
+      const time = timeline.time() + (endedAt === undefined ? 0 : performance.now() / 1000 - endedAt);
+      played = audioCues.findIndex(([at]) => at > time);
+      if (played < 0) played = audioCues.length;
+      sound = true;
+      if (time >= musicEntry) await player.play(time - musicEntry);
+      if (time < duration) photoAudio?.play(time);
+    },
+  });
   stage.start();
 }
 

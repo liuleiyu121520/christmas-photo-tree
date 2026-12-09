@@ -1,8 +1,10 @@
 import { CanvasTexture, SRGBColorSpace, TextureLoader, Vector3 } from 'three';
+import { loadMusic } from '../../engine/audio.js';
 import { loadPhotos } from '../../engine/loadPhotos.js';
 import { assetUrl, readParams } from '../../engine/params.js';
 import { PhotoField } from '../../engine/PhotoField.js';
 import { startRecording, stopRecording } from '../../engine/recorder.js';
+import { createEmbed } from '../../engine/embed.js';
 import { createStage } from '../../engine/stage.js';
 import { createSceneTimeline } from '../../engine/timeline.js';
 import { createUI } from '../../engine/ui.js';
@@ -93,7 +95,7 @@ async function run() {
   let transition;
   let tileIndex = null, lastIndex = null, lastDim = 1;
   let lastDrift = -1;
-  let capturing = false, capturePending = false;
+  let capturing = false, capturePending = false, player;
   const scriptedPage = params.record || params.t !== null;
   if (scriptedPage) await prepareScriptPhoto();
 
@@ -136,9 +138,14 @@ async function run() {
       if (capturePending || capturing) return;
       capturePending = true;
       ui.recordButton.disabled = true;
+      let started = false;
       try {
         await prepareScriptPhoto();
-        startRecording({ canvas });
+        player ??= await loadMusic();
+        await player.context.resume();
+        startRecording({ canvas, audioNode: player.audioNode });
+        started = true;
+        await player.play(0);
         capturing = true;
         selection?.texture?.dispose();
         selection = null;
@@ -146,6 +153,8 @@ async function run() {
         viewport.classList.add('is-capturing');
         timeline.restart();
       } catch (error) {
+        player?.pause();
+        if (started) await stopRecording().catch(() => {});
         ui.recordButton.disabled = false;
         throw error;
       } finally {
@@ -155,6 +164,7 @@ async function run() {
   });
   timeline.eventCallback('onComplete', () => {
     if (!capturing) return;
+    player?.pause();
     stopRecording().catch(error => { ui.status.textContent = error.message; }).finally(() => {
       capturing = false;
       controls?.setCapturing(false);
@@ -278,6 +288,7 @@ async function run() {
     fakeHand(time, scripted, currentYaw);
     greeting(scripted ? time : 0);
   });
+  createEmbed({ stage, timeline });
   stage.start();
 }
 

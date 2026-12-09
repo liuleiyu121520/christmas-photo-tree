@@ -8,6 +8,7 @@ import { readParams } from '../../engine/params.js';
 import { PhotoField } from '../../engine/PhotoField.js';
 import { rng } from '../../engine/random.js';
 import { startRecording, stopRecording } from '../../engine/recorder.js';
+import { createEmbed } from '../../engine/embed.js';
 import { createStage } from '../../engine/stage.js';
 import { createSceneTimeline } from '../../engine/timeline.js';
 import { createUI } from '../../engine/ui.js';
@@ -396,6 +397,7 @@ async function run() {
     sideCaption.update(interactiveHold && reachedSide ? reveal * .95 : track.side, subtitleLine, verticalScale);
   });
   if (interact) timeline.play(0);
+  createEmbed({ stage, timeline });
   stage.start();
 }
 

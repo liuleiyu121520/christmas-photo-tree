@@ -6,7 +6,7 @@ export function createRhythm(entry, landing, detectedBeats, trackDuration) {
   const beats = detectedBeats.length ? detectedBeats : Array.from({ length: 48 }, (_, index) => index * beatStep);
   const period = detectedBeats.length ? trackDuration : beats.length * beatStep;
   const lastFreeRing = Math.ceil((landing - entry) / 2.5 - epsilon) - 1;
-  const sample = { glint: 0, aurora: 0, ringAges: null, beat: 0 };
+  const sample = { glint: 0, aurora: 0, ringAges: null };
   const ringAges = new Float32Array(4);
 
   function beatAt(index) {
@@ -30,7 +30,6 @@ export function createRhythm(entry, landing, detectedBeats, trackDuration) {
   const firstStrong = Math.ceil((beatIndexAt(landing - 2 * epsilon) + 1) / 4) * 4;
   return time => {
     const beat = beatIndexAt(time);
-    sample.beat = Math.max(0, beat + 1);
     if (time < landing) {
       sample.glint = sample.aurora = 0;
       sample.ringAges = null;

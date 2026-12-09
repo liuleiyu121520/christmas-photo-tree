@@ -1,4 +1,5 @@
 import { loadMusic, onBeat } from '../../engine/audio.js';
+import { createEmbed, isEmbedded } from '../../engine/embed.js';
 import { loadPhotos } from '../../engine/loadPhotos.js';
 import { readParams } from '../../engine/params.js';
 import { startRecording, stopRecording } from '../../engine/recorder.js';
@@ -29,10 +30,13 @@ async function run() {
   const timeline = createSceneTimeline({ duration });
   const canvas = renderer.domElement;
   const interactive = !params.record && params.t === null;
-  let mode = interactive ? 'idle' : 'preview';
+  const embedded = isEmbedded();
+  let mode = interactive ? (embedded ? 'interactive' : 'idle') : 'preview';
   let audioStart = null;
+  let silentTime = 0;
+  let shellSound = false;
   let lastBeat = -Infinity;
-  let muted = false;
+  let muted = embedded;
   let busy = false;
   let manualIndex = 0;
   const manual = [];
@@ -62,7 +66,8 @@ async function run() {
   }
 
   function currentTime() {
-    return audioStart === null ? timeline.time() : Math.max(0, player.context.currentTime - audioStart);
+    if (audioStart !== null) return Math.max(0, player.context.currentTime - audioStart);
+    return embedded && mode === 'interactive' ? silentTime : timeline.time();
   }
 
   function updateVolume(offset) {
@@ -133,36 +138,41 @@ async function run() {
     player.pause();
     audioStart = null;
     timeline.pause(0);
-    mode = 'idle';
+    mode = embedded ? 'interactive' : 'idle';
     viewport.classList.remove('capturing');
     ui.recordButton.disabled = false;
-    start.hidden = false;
+    if (embedded) {
+      silentTime = 0;
+      if (shellSound) void playAudio(0).catch(() => { ui.status.textContent = '音乐播放失败，请重试。'; });
+    } else start.hidden = false;
   }
 
   if (interactive) {
-    ui.controls.prepend(mute);
-    viewport.append(start);
-    start.addEventListener('click', async () => {
-      if (busy || mode !== 'idle') return;
-      busy = true;
-      start.disabled = true;
-      ui.status.textContent = '';
-      try {
-        await player.context.resume();
-        lastBeat = -Infinity;
-        manual.length = 0;
-        cached.clear();
-        manualIndex = 0;
-        await playAudio(0);
-        mode = 'interactive';
-        start.hidden = true;
-      } catch {
-        ui.status.textContent = '音乐播放失败，请再点击一次开始。';
-      } finally {
-        busy = false;
-        start.disabled = false;
-      }
-    });
+    if (!embedded) {
+      ui.controls.prepend(mute);
+      viewport.append(start);
+      start.addEventListener('click', async () => {
+        if (busy || mode !== 'idle') return;
+        busy = true;
+        start.disabled = true;
+        ui.status.textContent = '';
+        try {
+          await player.context.resume();
+          lastBeat = -Infinity;
+          manual.length = 0;
+          cached.clear();
+          manualIndex = 0;
+          await playAudio(0);
+          mode = 'interactive';
+          start.hidden = true;
+        } catch {
+          ui.status.textContent = '音乐播放失败，请再点击一次开始。';
+        } finally {
+          busy = false;
+          start.disabled = false;
+        }
+      });
+    }
     canvas.setAttribute('aria-label', '照片烟花画面，点击引爆额外烟花');
     canvas.addEventListener('click', event => {
       if (mode !== 'interactive') return;
@@ -201,6 +211,7 @@ async function run() {
   }
   let lastCount;
   stage.onFrame(dt => {
+    if (embedded && mode === 'interactive' && audioStart === null) silentTime += dt;
     const live = mode === 'interactive';
     const time = live ? currentTime() : Math.min(duration, currentTime());
     const events = live ? liveBursts(time) : mode === 'idle' ? [] : show;
@@ -241,6 +252,22 @@ async function run() {
   window.addEventListener('pagehide', event => { if (!event.persisted) stopListening(); });
 
   message.remove();
+  createEmbed({
+    stage, timeline,
+    async onSound(on) {
+      shellSound = on;
+      muted = !on;
+      if (!on) {
+        silentTime = currentTime();
+        player.pause();
+        audioStart = null;
+        return;
+      }
+      if (audioStart !== null) return;
+      await player.context.resume();
+      if (shellSound) await playAudio(silentTime);
+    },
+  });
   stage.start();
 }
 
