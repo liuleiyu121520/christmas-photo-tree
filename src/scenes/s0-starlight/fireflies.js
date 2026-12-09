@@ -2,8 +2,8 @@ import { AdditiveBlending, BufferAttribute, BufferGeometry, Points, ShaderMateri
 import { rng } from '../../engine/random.js';
 import { treeHeight, treeRadius } from './camera.js';
 
-const count = 120;
-const nearCount = 18;
+const count = 160;
+const nearCount = 24;
 const tau = Math.PI * 2;
 const foregroundPaths = [
   [4.25, 1.02], [4.23, .93], [4.09, .955], [4.01, .94], [4.23, .95],
@@ -56,7 +56,7 @@ export function createFireflies(scene, { seed = 2026 } = {}) {
         attribute vec4 motion, appearance;
         uniform float time, landing, pixelHeight, focusAmount, focusDepth;
         varying vec3 glow;
-        varying float opacity, softness;
+        varying float opacity, softness, lifeAlpha, haloScale;
         void main() {
           float elapsed = max(0., time - landing);
           float rise = fract(motion.x + elapsed / motion.y);
@@ -66,13 +66,18 @@ export function createFireflies(scene, { seed = 2026 } = {}) {
           vec3 p = vec3(cos(angle) * radius, y, sin(angle) * radius);
           float fading = smoothstep(0., .10, rise) * (1. - smoothstep(.82, 1., rise));
           float reveal = smoothstep(0., 2., elapsed);
-          float shimmer = .5 + .5 * sin(time * (.55 + appearance.z * .45) + motion.x * 39.);
-          opacity = reveal * fading * mix(.35, .80, shimmer);
-          float size = 2. + 2. * appearance.z;
-          glow = mix(vec3(1., .480, .107), vec3(1., .665, .254), appearance.z);
+          float period = 2. + 2. * appearance.z;
+          float shimmer = .5 + .5 * sin(time * 6.2831853 / period + motion.x * 39.);
+          lifeAlpha = reveal * fading;
+          opacity = lifeAlpha * mix(.25, .80, shimmer);
+          float size = mix(3. + 3. * appearance.z, 2. + 2. * appearance.z, focusAmount);
+          glow = mix(vec3(1., .480, .107), vec3(1., .665, .254), appearance.z)
+            * mix(2., 1., focusAmount);
           #ifdef ICE_MIRROR
             p.y *= -.34;
-            opacity *= .15 * (1. - smoothstep(0., ${treeHeight * .3}, -p.y));
+            float reflected = .15 * (1. - smoothstep(0., ${treeHeight * .3}, -p.y));
+            opacity *= reflected;
+            lifeAlpha *= reflected;
           #endif
           vec4 eye = viewMatrix * vec4(p, 1.);
           gl_Position = projectionMatrix * eye;
@@ -90,19 +95,23 @@ export function createFireflies(scene, { seed = 2026 } = {}) {
             gl_PointSize = 1.;
             return;
           }
+          haloScale = mix(3., 1., focusAmount);
           float pixels = size * pixelHeight / 1080.;
           opacity *= min(1., pixels);
-          gl_PointSize = max(1., pixels);
+          gl_PointSize = max(1., pixels * haloScale);
         }
       `,
       fragmentShader: `
         varying vec3 glow;
-        varying float opacity, softness;
+        varying float opacity, softness, lifeAlpha, haloScale;
         void main() {
           float radius = length(gl_PointCoord - .5);
-          float core = exp(-radius * radius * mix(13., 6., softness));
-          float edge = 1. - smoothstep(.34, .5, radius);
-          gl_FragColor = vec4(glow, opacity * core * edge);
+          float coreRadius = radius * haloScale;
+          float core = exp(-coreRadius * coreRadius * mix(13., 6., softness));
+          core *= 1. - smoothstep(.34, .5, coreRadius);
+          float halo = .15 * lifeAlpha * (1. - (3. - haloScale) * .5);
+          halo *= exp(-radius * radius * 14.) * (1. - smoothstep(.34, .5, radius));
+          gl_FragColor = vec4(glow, opacity * core + halo);
         }
       `,
     });

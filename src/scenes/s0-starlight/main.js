@@ -387,7 +387,7 @@ async function run() {
     bloomPass.strength = .72 * (1 - .70 * amount) + .18 * impact;
     const memoryWave = elapsedAfterEnd >= 12 ? elapsedAfterEnd % 12 : -1;
     ornaments.update(liveTime, shownItem, amount, !manual, focusDepth, memoryWave);
-    overlay.update(time, manual ? amount : 0);
+    overlay.update(time, manual ? amount : 0, liveTime);
     if (time >= duration && captureSession) void finishRecording(true);
 
     if (meter) {

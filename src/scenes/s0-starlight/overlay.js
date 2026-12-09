@@ -66,36 +66,151 @@ function makeOverlayMesh(canvas, renderOrder) {
   return mesh;
 }
 
-function drawCode(canvas, portrait) {
-  const ctx = canvas.getContext('2d');
-  const lines = [
-    'function spiral(progress) {',
-    '  const angle = 1.18 - TAU * 4.5 * progress',
-    '  const radius = 3.65 * (1 - progress) ** .91',
-    '  return [sin(angle) * radius, y, cos(angle) * radius]',
-    '}',
-    '',
-    'function photoToDust(atlas) {',
-    '  context.drawImage(atlas, 0, 0)',
-    '  return context.getImageData(0, 0, w, h)',
-    '}',
-    '',
-    'function starlight(time) {',
-    '  return .86 + .14 * cos(time * 2.4)',
-    '}',
-    '',
-    'float ripple(float life) {',
-    '  float elapsed = mod(max(life, 0.), 10.);',
-    '  return 3.15 + elapsed * .48;',
-    '}',
-  ];
+const codeListing = `function spiral(progress, target) {
+  const a = 1.18 - tau * 4.5 * progress;
+  const radius = treeRadius * Math.pow(1 - progress, .91);
+  const y = .26 + (treeHeight - .26) * progress;
+  return target.set(Math.sin(a) * radius, y, Math.cos(a) * radius);
+}
+
+function starlight(time) {
+  return .86 + .14 * Math.cos(time * 2.4);
+}
+
+function photoToDust(textures) {
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  return textures.map(({ image, userData }) => {
+    canvas.width = image.width;
+    canvas.height = image.height;
+
+float ridge(float x) {
+  float i = floor(x);
+  float f = fract(x);
+  float a = hash(vec2(i, 13.3));
+  float b = hash(vec2(i + 1.0, 13.3));
+  float top = .3 + .7 * hash(vec2(i, 42.7));
+
+function updateGround(landing) {
+  const position = geometry.getAttribute('position');
+  const before = geometry.getAttribute('before');
+  const after = geometry.getAttribute('after');
+  const edge = geometry.getAttribute('edge');
+
+float spike(vec2 p, float angle, float length) {
+  vec2 axis = vec2(cos(angle),sin(angle));
+  float x = dot(p,axis);
+  float y = dot(p,vec2(-axis.y,axis.x));
+  float width = .0045 * (1.-smoothstep(.05,length,max(0.,x)))+.0007;
+  return exp(-y/width) * exp(-max(0.,x)*2.4/length)
+
+function addEvent() {
+  const event = {
+    start: nextStart,
+    duration: .6 + appearance() * .3,
+    angle: (8 + appearance() * 12) * Math.PI / 180,
+
+function addPoints(reflected) {
+  const material = new ShaderMaterial({
+    uniforms,
+    defines: reflected ? { ICE_MIRROR: 1 } : {},
+    transparent: true,
+
+function beatAt(index) {
+  const cycle = Math.floor(index / beats.length);
+  return entry + cycle * period + beats[index - cycle * beats.length];
+}
+
+float reveal(float time, float start) {
+  float progress = clamp((time - start) / .28, 0.0, 1.0);
+  return smoothstep(0.0, .55, progress) * (1.0 + .30 * sin(progress * 3.14159265));
+}
+
+function power2(value) {
+  const x = unit(value);
+  return x < .5 ? 4 * x ** 3 : 1 - 4 * (1 - x) ** 3;
+}
+
+function cameraTurn(time) {
+  return MathUtils.degToRad(4 * Math.max(0, Math.min(filmDuration, time) - 8)
+    + 5 * Math.max(0, time - filmDuration));
+}
+
+function orbitResumeIntegral(elapsed) {
+  const progress = unit(elapsed / 1.5);
+  return 1.5 * progress ** 3 * (1 - .5 * progress) + Math.max(0, elapsed - 1.5);
+}
+
+function assetUrl(path) {
+  const root = document.querySelector('meta[name="asset-root"]')?.content ?? './';
+  return new URL(path, new URL(root, document.baseURI)).href;
+}
+`;
+
+function createCodeOverlay(width, height, portrait) {
+  const left = portrait ? .025 : .032;
+  const right = portrait ? .35 : .368;
+  const top = portrait ? .07 : .118;
+  const bottom = portrait ? .307 : .575;
   const size = portrait ? 13 : 16;
+  const rowHeight = Math.round(size * 1.42);
+  const lines = codeListing.split('\n');
+  const canvas = makeCanvas(Math.round((right - left) * width), rowHeight * lines.length);
+  const ctx = canvas.getContext('2d');
   ctx.font = `${size}px "SFMono-Regular", Consolas, monospace`;
-  ctx.fillStyle = 'rgba(79, 97, 120, 0.20)';
-  const lineHeight = size * 1.42;
-  const left = canvas.width * (portrait ? .025 : .032);
-  const top = canvas.height * (portrait ? .13 : .16);
-  for (let i = 0; i < lines.length; i++) ctx.fillText(lines[i], left, top + i * lineHeight);
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#4f6178';
+  lines.forEach((line, index) => ctx.fillText(line, 0, (index + .5) * rowHeight));
+
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  const material = new ShaderMaterial({
+    uniforms: {
+      image: { value: texture },
+      bounds: { value: [left, 1 - bottom, right, 1 - top] },
+      opacity: { value: 1 }, scrollRows: { value: 0 },
+      windowRows: { value: (bottom - top) * height / rowHeight },
+      totalRows: { value: lines.length },
+    },
+    depthTest: false,
+    depthWrite: false,
+    transparent: true,
+    toneMapped: false,
+    vertexShader: `
+      uniform vec4 bounds;
+      varying vec2 panel;
+      void main() {
+        panel = vec2(uv.x, 1. - uv.y);
+        gl_Position = vec4(mix(bounds.xy, bounds.zw, uv) * 2. - 1., 0., 1.);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D image;
+      uniform float opacity, scrollRows, windowRows, totalRows;
+      varying vec2 panel;
+      void main() {
+        float row = scrollRows + panel.y * windowRows;
+        vec4 glyph = texture2D(image, vec2(panel.x, 1. - fract(row / totalRows)));
+        float mask = smoothstep(0., .15, panel.y) * (1. - smoothstep(.80, 1., panel.y));
+        mask *= 1. - smoothstep(.96, 1., panel.x);
+        float distanceToLine = abs(floor(row) + .5 - scrollRows - .60 * windowRows);
+        float highlight = 1. - smoothstep(0., .75, distanceToLine);
+        gl_FragColor = vec4(glyph.rgb, glyph.a * opacity * mask * mix(.20, .35, highlight));
+      }
+    `,
+  });
+  const code = new Mesh(new PlaneGeometry(2, 2), material);
+  code.name = 'S0 scrolling code';
+  code.frustumCulled = false;
+  code.renderOrder = 1000;
+  return {
+    mesh: code,
+    update(time, opacity) {
+      code.visible = opacity > .001;
+      material.uniforms.opacity.value = opacity;
+      material.uniforms.scrollRows.value = (time * height * .005 / rowHeight) % lines.length;
+    },
+  };
 }
 
 function drawGreeting(canvas, text, portrait, signatureTop = Infinity) {
@@ -151,10 +266,8 @@ function drawName(canvas, name, hero) {
 export function createOverlay(scene, { text = '', name = '', portrait = false } = {}) {
   const width = portrait ? 1080 : 1920;
   const height = portrait ? 1920 : 1080;
-  const codeCanvas = makeCanvas(width, height);
-  drawCode(codeCanvas, portrait);
-  const code = makeOverlayMesh(codeCanvas, 1000);
-  scene.add(code);
+  const code = createCodeOverlay(width, height, portrait);
+  scene.add(code.mesh);
 
   const greetingCanvas = makeCanvas(width, height);
   const greeting = makeOverlayMesh(greetingCanvas, 1001);
@@ -190,14 +303,13 @@ export function createOverlay(scene, { text = '', name = '', portrait = false } 
 
   return {
     ready,
-    update(time, interactiveFocus = 0) {
+    update(time, interactiveFocus = 0, scrollTime = time) {
       const entrance = ease((time - 8.5) / 1);
       const departure = 1 - ease((time - 13) / .8);
       const returnFade = ease((time - 19.5) / .8);
       const interactiveFade = 1 - ease(interactiveFocus);
       const codeFade = Math.max(departure, ease(time - 19.5)) * interactiveFade;
-      code.visible = codeFade > .001;
-      code.material.uniforms.opacity.value = codeFade;
+      code.update(scrollTime, codeFade);
       const firstAppearance = entrance * departure;
       const visible = Math.max(firstAppearance, returnFade) * interactiveFade;
       greeting.visible = visible > .001;
