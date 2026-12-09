@@ -20,7 +20,7 @@ function quadGeometry(items, includeTile = false) {
       positions.push(x, y, 0);
       centers.push(...item.center);
       appearance.push(item.size, item.start, item.featured ? 1 : 0, item.memoryRank ?? -1);
-      if (includeTile) photoData.push(item.id, item.waveRank);
+      if (includeTile) photoData.push(item.id, item.waveRank, item.captureAt);
       colors.push(...item.color);
       if (includeTile) tiles.push(...item.tile);
     }
@@ -34,7 +34,7 @@ function quadGeometry(items, includeTile = false) {
   geometry.setAttribute('ornamentColor', new Float32BufferAttribute(colors, 3));
   if (includeTile) {
     geometry.setAttribute('tile', new Float32BufferAttribute(tiles, 4));
-    geometry.setAttribute('photoData', new Float32BufferAttribute(photoData, 2));
+    geometry.setAttribute('photoData', new Float32BufferAttribute(photoData, 3));
   }
   geometry.setIndex(new Uint16BufferAttribute(indices, 1));
   return geometry;
@@ -71,29 +71,30 @@ function photoMaterial(texture) {
     depthWrite: false,
     vertexShader: quadVertex.replace('attribute vec3 center, ornamentColor;', `
       attribute vec3 center, ornamentColor;
-      attribute vec2 photoData;
+      attribute vec3 photoData;
       attribute vec4 tile;
       varying vec4 vTile;
-      varying float vRank, vId, vWaveRank;
+      varying float vRank, vId, vWaveRank, vCaptureAt;
     `).replace('vColor = ornamentColor;', `
       vColor = ornamentColor;
       vTile = tile;
       vRank = appearance.w;
       vId = photoData.x;
       vWaveRank = photoData.y;
+      vCaptureAt = photoData.z;
     `)
-      .replace('eye.xy += position.xy * appearance.x', 'eye.xy += vec2(position.x, position.y * 1.18) * appearance.x'),
+      .replace('eye.xy += position.xy * appearance.x', 'eye.xy += vec2(position.x, position.y * 1.18) * appearance.x * 1.42'),
     fragmentShader: `
       uniform sampler2D image;
       uniform float time, selectedIndex, selectedMix, memories, memoryWave;
       varying vec2 vUv;
       varying vec3 vColor;
-      varying float vFeatured, vRank, vId, vDefocus, vWaveRank;
+      varying float vFeatured, vRank, vId, vDefocus, vWaveRank, vCaptureAt;
       varying vec4 vTile;
       void main() {
         float visible = 1.0 - selectedMix * (1.0 - step(.5, abs(vId - selectedIndex)));
         if (visible < .001) discard;
-        vec2 p = (vUv - .5) * vec2(2.0, 2.36);
+        vec2 p = (vUv - .5) * vec2(2.0, 2.36) * 1.42;
         float cap = step(abs(p.x), .13) * step(.92, p.y) * step(p.y, 1.10);
         float handle = (1.0 - smoothstep(.025, .055, abs(length((p - vec2(0.0, 1.10)) * vec2(1.0, 1.4)) - .075)))
           * step(1.065, p.y);
@@ -104,7 +105,15 @@ function photoMaterial(texture) {
           return;
         }
         float radius = length(p);
-        if (radius > 1.0) discard;
+        float captureAge = time - vCaptureAt;
+        float captureFlash = step(0.0, captureAge) * (1.0 - smoothstep(0.0, .3, captureAge));
+        if (radius > 1.0) {
+          float waveRadius = 1.02 + .32 * clamp(captureAge / .3, 0.0, 1.0);
+          float ring = (1.0 - smoothstep(.018, .045, abs(radius - waveRadius))) * captureFlash;
+          if (ring < .001) discard;
+          gl_FragColor = vec4(.66, .84, 1.08, visible * ring * .78 * (1.0 - vDefocus));
+          return;
+        }
         vec2 photoUv = mix(vec2(.025), vec2(.975), p * .5 + .5);
         vec3 photograph = texture2D(image, vTile.xy + photoUv * vTile.zw, vDefocus * 4.0).rgb;
         float luminance = dot(photograph, vec3(.2126, .7152, .0722));
@@ -112,16 +121,21 @@ function photoMaterial(texture) {
         float sphere = sqrt(max(0.0, 1.0 - radius * radius));
         float rim = pow(radius, 6.0);
         float highlight = (1.0 - smoothstep(.09, .19 + .28 * vDefocus, length(p - vec2(-.34, .43)))) * (1.0 - .75 * vDefocus);
-        float featured = vFeatured * smoothstep(16.5, 16.9, time) * (1.0 - smoothstep(18.0, 18.35, time)) * memories;
-        float elapsed = time - 16.5 - max(0.0, vRank) * .06;
+        float featured = vFeatured * smoothstep(23.5, 23.9, time) * (1.0 - smoothstep(25.5, 25.85, time)) * memories;
+        float elapsed = time - 23.5 - max(0.0, vRank) * .06;
         float pulse = step(0.0, vRank) * smoothstep(0.0, .06, elapsed)
           * (1.0 - smoothstep(.36, .42, elapsed)) * memories;
-        vec3 glass = photograph * (.77 + .23 * sphere) * (1.0 + featured * .25 + pulse * .60);
+        float filled = step(vCaptureAt, time);
+        vec3 emptyGlass = vec3(.10, .19, .27) * (.48 + .18 * sphere);
+        vec3 glass = mix(emptyGlass, photograph * (.77 + .23 * sphere), filled)
+          * (1.0 + featured * .25 + pulse * .60);
         glass += vec3(.52, .69, .85) * rim * (.70 + featured * .20) + vec3(1.55) * highlight;
+        glass *= 1.0 + captureFlash;
         float waveProgress = clamp((memoryWave - vWaveRank * .05) / .3, 0.0, 1.0);
         glass *= 1.0 + .40 * sin(waveProgress * 3.14159265);
         float edge = 1.0 - smoothstep(.91 - .42 * vDefocus, 1.0, radius);
-        gl_FragColor = vec4(glass, visible * edge * mix(.96, .50, vDefocus));
+        float glassAlpha = mix(.22 + .38 * rim + .35 * highlight, 1.0, filled);
+        gl_FragColor = vec4(glass, visible * edge * mix(.96, .50, vDefocus) * glassAlpha);
       }
     `,
   });
@@ -348,6 +362,7 @@ export function createOrnaments(group, { photos, textures, seed = 2026 }) {
     }
     return {
       ...placement, id: index, photo, size: .20, color: [1, 1, 1], featured: index === 0,
+      captureAt: Math.min(20.8, 18.3 + 2.5 * index / 31 + .012 * Math.sin(index * 2.1)),
       tile: [photo.col / perRow, 1 - (photo.row + 1) / perRow, 1 / perRow, 1 / perRow],
     };
   });
@@ -425,6 +440,7 @@ export function createOrnaments(group, { photos, textures, seed = 2026 }) {
   let currentTime = 0;
   return {
     hero,
+    items: photoItems,
     ready,
     preparePhoto,
     update(time, shotItem = null, focusAmount = 0, automatic = true, focusDepth = 0, memoryWave = -1) {
@@ -436,7 +452,7 @@ export function createOrnaments(group, { photos, textures, seed = 2026 }) {
       }
       const selected = shotItem ?? hero;
       const amount = Math.max(0, Math.min(1, focusAmount));
-      const displayed = selected.texture && amount > .001 ? amount : 0;
+      const displayed = selected.texture && time >= selected.captureAt && amount > .001 ? amount : 0;
       for (const material of photoMaterials) {
         material.uniforms.selectedIndex.value = selected.id;
         material.uniforms.selectedMix.value = displayed;
@@ -453,8 +469,8 @@ export function createOrnaments(group, { photos, textures, seed = 2026 }) {
         uniforms.time.value = time;
         const image = selected.texture.image;
         uniforms.aspect.value = image.width / image.height;
-        const rise = Math.max(0, Math.min(1, (time - 16.5) / .4));
-        const fade = 1 - Math.max(0, Math.min(1, (time - 18) / .35));
+        const rise = Math.max(0, Math.min(1, (time - 23.5) / .4));
+        const fade = 1 - Math.max(0, Math.min(1, (time - 25.5) / .35));
         uniforms.highlight.value = automatic && selected === hero ? 1 + .25 * rise * fade : 1;
       }
       root.visible = time >= 8;
@@ -464,7 +480,7 @@ export function createOrnaments(group, { photos, textures, seed = 2026 }) {
       let selected = null;
       root.updateWorldMatrix(true, false);
       for (const item of photoItems) {
-        if (currentTime < item.start) continue;
+        if (currentTime < item.captureAt) continue;
         point.fromArray(item.center).applyMatrix4(root.matrixWorld);
         const alongRay = point.clone().sub(raycaster.ray.origin).dot(raycaster.ray.direction);
         if (alongRay > 0 && alongRay < closest && raycaster.ray.distanceSqToPoint(point) <= .14 * .14) {

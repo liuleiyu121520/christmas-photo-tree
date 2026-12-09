@@ -3,7 +3,7 @@ import { MathUtils, Vector3 } from 'three';
 export const treeHeight = 8;
 export const treeRadius = 3.65;
 export const flightStart = 2.5;
-export const filmDuration = 22;
+export const filmDuration = 30;
 export const tau = Math.PI * 2;
 export const unit = value => MathUtils.clamp(value, 0, 1);
 export const ease = value => {
@@ -16,8 +16,8 @@ export const orbit = (time, start) => {
 };
 
 export function cameraTurn(time) {
-  return MathUtils.degToRad(4 * Math.max(0, Math.min(filmDuration, time) - 8)
-    + 5 * Math.max(0, time - filmDuration));
+  const pickup = unit(time - 27);
+  return MathUtils.degToRad(4 * Math.max(0, time - 8) + .5 * pickup ** 2 + Math.max(0, time - 28));
 }
 
 export function orbitResumeIntegral(elapsed) {
@@ -61,6 +61,7 @@ export function power2(value) {
 }
 
 export function treeTime(time) {
+  time -= 7 * ease((time - 9.5) / 11.5);
   if (time < 16.1) return time;
   if (time < 16.5) {
     const slowdown = (time - 16.1) / .4;
@@ -85,7 +86,7 @@ export function createCameraPath(camera, portrait) {
     const angle = -.35 + MathUtils.degToRad(38.6) * build + cameraTurn(time) + interactionAngle;
     const base = portrait ? MathUtils.lerp(19.9, 28.25, build) : MathUtils.lerp(12.7, 17.55, build);
     const distance = base * (1 + breath) * zoom;
-    const height = MathUtils.lerp(1.82, 2.22, build);
+    let height = MathUtils.lerp(1.82, 2.22, build);
     camera.position.set(Math.sin(angle) * distance, height, Math.cos(angle) * distance);
     const follow = (portrait ? .60 : .28) * ease((time - 2.05) / .45) * (1 - ease((time - 6.4) / 1.1));
     const out = Math.sin(angle) * lead.x + Math.cos(angle) * lead.z;
@@ -94,6 +95,21 @@ export function createCameraPath(camera, portrait) {
     const tracing = ease((time - 2.05) / .55) * (1 - ease((time - 3.10) / 2.80));
     const tilt = (portrait ? .053 : .074) * distance - 1.04 * tracing;
     aim.set(Math.cos(angle) * offset, height + tilt + out * follow * .04, -Math.sin(angle) * offset);
+
+    const ringView = ease((time - 11) / 5);
+    if (ringView > 0) {
+      const outro = ease((time - 25.5) / 2.5);
+      const cycle = Math.max(0, time - filmDuration) * tau / 40;
+      const finalPitch = 35 + 10 * Math.sin(cycle + Math.PI - Math.asin(.30));
+      const pitch = MathUtils.degToRad(MathUtils.lerp(32, finalPitch, outro));
+      const arc = (finalPitch - 38) * (portrait ? .13 : .23);
+      const range = MathUtils.lerp(portrait ? 46 : 23, (portrait ? 47 : 29.3) + arc, outro) * zoom;
+      const ringRange = MathUtils.lerp(distance, Math.cos(pitch) * range, ringView);
+      const ringAim = MathUtils.lerp(portrait ? 2.70 : 2.15, portrait ? 2.5 : 1.34, outro);
+      height = MathUtils.lerp(height, ringAim + Math.sin(pitch) * range, ringView);
+      camera.position.set(Math.sin(angle) * ringRange, height, Math.cos(angle) * ringRange);
+      aim.y = MathUtils.lerp(aim.y, ringAim, ringView);
+    }
 
     if (shot?.amount > 0) {
       const { center, size, amount, automatic, holdTime } = shot;

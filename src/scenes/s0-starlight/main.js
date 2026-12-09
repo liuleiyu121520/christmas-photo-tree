@@ -6,13 +6,15 @@ import { readParams } from '../../engine/params.js';
 import { createStage } from '../../engine/stage.js';
 import { createSceneTimeline } from '../../engine/timeline.js';
 import { showPhoto } from '../../engine/ui.js';
-import { cameraTurn, createCameraPath, filmDuration as duration, flight, orbit, orbitResumeIntegral, power2, treeTime } from './camera.js';
+import { cameraTurn, createCameraPath, ease, filmDuration as duration, flight, orbit, orbitResumeIntegral, power2, treeTime } from './camera.js';
 import { createCrystalStar } from './crystalStar.js';
 import { createDustTree } from './dustTree.js';
 import { createFireflies } from './fireflies.js';
 import { createMeteors } from './meteors.js';
 import { createOrnaments } from './ornaments.js';
 import { createOverlay } from './overlay.js';
+import { preparePhotoAudio } from './photoAudio.js';
+import { createPhotoRings } from './photoRings.js';
 import { startSceneRecording } from './recording.js';
 import { createRibbon } from './ribbon.js';
 import { createRhythm } from './rhythm.js';
@@ -34,7 +36,10 @@ async function prepareMusic() {
     const nearest = beats.map(beat => beat + musicEntry).sort((a, b) => Math.abs(a - targetLanding) - Math.abs(b - targetLanding))[0];
     if (Math.abs(nearest - targetLanding) <= .30) landing = nearest;
   }
-  return { player, landing, rhythmAt: createRhythm(musicEntry, landing, beats, player?.duration) };
+  const intervals = beats.slice(1).map((beat, i) => beat - beats[i]).sort((a, b) => a - b);
+  const typicalBeat = intervals[intervals.length >> 1] || .6;
+  const bpm = player?.bpm ?? Math.round(60 / typicalBeat);
+  return { player, landing, bpm, rhythmAt: createRhythm(musicEntry, landing, beats, player?.duration) };
 }
 
 function createInteraction(canvas, onPick) {
@@ -151,6 +156,30 @@ function button(parent, text, className = '') {
   return control;
 }
 
+function terminalEvents(landing, dust, rings, photos) {
+  return [
+    { time: .8, text: 'chime(1) · crystal OK' },
+    { time: 1.6, text: 'chime(2) · crystal OK' },
+    { time: musicEntry, text: 'audio.play(bgm) ... OK' },
+    ...dust.layerEvents.filter(entry => [3, 6, 10].includes(entry.layer) && entry.count).map(entry => ({
+      time: entry.time, text: `dustTree.layer(${entry.layer}/10) · ${entry.count} pts`,
+    })),
+    { time: landing, text: 'star.land() · bloom ↑', burst: true },
+    { time: 9.5, text: 'wind.curl() · gathering' },
+    { time: 10.5, text: `photos.stream(120) · bank=${photos.length}`, burst: true },
+    { time: 13, text: 'orbit.ring[0..2] · 24/36/60' },
+    { time: 18, text: 'memory.capture() · lock', burst: true },
+    ...rings.captureEvents.filter(({ item }) => item.id % 7 === 0 || item.id === 31).map(({ time, item }) => ({
+      time, text: `memory.capture(#${String(item.photo.id + 1).padStart(3, '0')}) → orb[${String(item.id + 1).padStart(2, '0')}] ✓`,
+    })),
+    { time: 21, text: 'camera.focus(hero) · dof ↑' },
+    { time: 23.5, text: 'memory.reveal(hero) ... OK' },
+    { time: 25.5, text: 'camera.rise() · gain=1.0' },
+    { time: 26.5, text: 'greeting.restore() ... OK' },
+    { time: 28, text: 'camera.orbit() · 5°/s' },
+  ];
+}
+
 async function run() {
   const stage = createStage({ ratio, background: '#070d1c', bloom: { threshold: .8, radius: .39, strength: .72 } });
   const { scene, camera, renderer, viewport, composer, bloomPass } = stage;
@@ -170,7 +199,7 @@ async function run() {
   const captionPass = new RenderPass(captions, camera);
   captionPass.clear = false;
   composer.insertPass(captionPass, 2);
-  const [assets, { player, landing, rhythmAt }] = await Promise.all([
+  const [assets, { player, landing, bpm, rhythmAt }] = await Promise.all([
     loadPhotos(), prepareMusic(), overlay.ready,
   ]);
   const tree = new Group();
@@ -181,12 +210,14 @@ async function run() {
   const fireflies = createFireflies(scene, { seed: params.seed });
   const compact = navigator.userAgentData?.mobile ?? /Android|iPhone|iPad/.test(navigator.userAgent);
   const ornaments = createOrnaments(tree, { ...assets, seed: params.seed });
-  const dust = createDustTree(scene, tree, reflections, {
-    ...assets, photos: assets.photos.slice(0, 240), seed: params.seed, compact, hero: ornaments.hero,
+  const rings = createPhotoRings(scene, { ...assets, seed: params.seed, ornaments, tree });
+  const dust = createDustTree(tree, reflections, {
+    ...assets, photos: assets.photos.slice(0, 240), seed: params.seed, compact, hero: ornaments.hero, landing,
   });
   const ribbon = createRibbon(tree, reflections);
   const star = createCrystalStar(scene);
-  await ornaments.ready;
+  const [, , photoAudio] = await Promise.all([ornaments.ready, rings.ready, preparePhotoAudio(player, ornaments.items, params.seed)]);
+  overlay.setTerminalEvents(terminalEvents(landing, dust, rings, assets.photos));
   const cameraPath = createCameraPath(camera, portrait);
   const timeline = createSceneTimeline({ duration });
   const spot = new Vector3();
@@ -235,6 +266,7 @@ async function run() {
     clickShot = undefined;
     if (resume && previous?.resume) {
       timeline.play();
+      if (sound) photoAudio?.play(timeline.time());
       if (previous.resumeMusic) void player.play().catch(error => { status.textContent = error.message; });
     }
   }
@@ -244,7 +276,10 @@ async function run() {
     const resume = !timeline.paused() && time < duration;
     const visit = { item, resume, resumeMusic: resume && sound && time >= musicEntry };
     clickShot = visit;
-    if (resume) timeline.pause();
+    if (resume) {
+      timeline.pause();
+      photoAudio?.pause();
+    }
     if (visit.resumeMusic) player.pause();
     try {
       await ornaments.preparePhoto(item);
@@ -268,10 +303,13 @@ async function run() {
     if (!session || captureClosing) return;
     captureClosing = true;
     if (!interactive || timeline.time() >= duration) player?.pause();
-    if (!interactive) timeline.pause();
+    if (!interactive) {
+      timeline.pause();
+      photoAudio?.pause();
+    }
     try {
       if (afterFrame) {
-        // The stage composites the 22s frame after this callback returns.
+        // The stage composites the final frame after this callback returns.
         session.requestFrame();
         await new Promise(resolve => requestAnimationFrame(resolve));
       }
@@ -293,6 +331,7 @@ async function run() {
     try {
       await player?.context.resume();
       player?.pause();
+      photoAudio?.pause();
       sound = Boolean(player);
       played = 0;
       endedAt = undefined;
@@ -304,6 +343,7 @@ async function run() {
         const session = startSceneRecording(canvas, player?.audioNode);
         captureSession = session;
         captureStart = performance.now() / 1000;
+        photoAudio?.play(0);
         void session.finished.catch(error => {
           if (captureSession === session) {
             clearRecording();
@@ -315,6 +355,7 @@ async function run() {
         controls.classList.add('s0-recording');
       } else {
         timeline.play(0);
+        photoAudio?.play(0);
       }
     } catch (error) {
       if (capture && !captureSession) timeline.play();
@@ -333,6 +374,7 @@ async function run() {
   });
 
   let meter, count = 0, from;
+  const telemetry = { points: dust.count, photos: assets.photos.length, bpm, beat: 0, yaw: 0, pitch: 0 };
   if (params.debug) {
     meter = document.createElement('output');
     meter.className = 'stage-debug';
@@ -359,11 +401,11 @@ async function run() {
     const manual = Boolean(clickShot);
     const amount = manual
       ? power2(visitTime / 1.8) * (1 - power2((visitTime - 4.3) / 1.8))
-      : power2((time - 13) / 3.5) * (1 - power2((time - 18) / 3));
+      : power2((time - 21) / 2.5) * (1 - power2((time - 25.5) / 1.8));
     shownItem = amount > 0 ? (manual ? clickShot.item : ornaments.hero) : null;
     shotView.amount = amount;
     shotView.automatic = !manual;
-    shotView.holdTime = manual ? Math.max(0, visitTime - 1.8) : Math.max(0, time - 16.5);
+    shotView.holdTime = manual ? Math.max(0, visitTime - 1.8) : Math.max(0, time - 23.5);
     interaction?.lock(manual || amount > .03);
     interaction?.update(dt, now, liveTime);
 
@@ -376,18 +418,24 @@ async function run() {
     const focus = shownItem ? shotView : null;
     flight(time, landing, spot);
     cameraPath(liveTime, landing, spot, interaction?.angle ?? 0, interaction?.zoom ?? 1, focus);
+    const elevated = ease((camera.matrixWorld.elements[9] - .10) / .40) * (1 - amount);
     const rhythm = rhythmAt(liveTime);
     world.update(liveTime, camera, canvas.height, amount, rhythm);
     meteors.update(liveTime, camera, canvas.height, amount);
-    dust.update(liveTime, landing, canvas.height, camera, spot, focus, rhythm.glint);
+    dust.update(liveTime, landing, canvas.height, camera, focus, rhythm.glint, 1 - (portrait ? .28 : .07) * elevated);
     const focusDepth = focus ? -focalEye.copy(focus.center).applyMatrix4(camera.matrixWorldInverse).z : 1;
-    fireflies.update(liveTime, landing, canvas.height, amount, focusDepth);
+    const fireflyTime = liveTime - 7 * ease((liveTime - 9.5) / 11.5);
+    fireflies.update(fireflyTime, landing, canvas.height, amount, focusDepth);
     ribbon.update(liveTime, landing, camera.aspect, amount, focusDepth);
     const impact = star.update(liveTime, landing, camera, spot, portrait);
-    bloomPass.strength = .72 * (1 - .70 * amount) + .18 * impact;
+    bloomPass.strength = .72 * (1 - .70 * amount) * (1 - (portrait ? .53 : .12) * elevated) + .18 * impact;
     const memoryWave = elapsedAfterEnd >= 12 ? elapsedAfterEnd % 12 : -1;
     ornaments.update(liveTime, shownItem, amount, !manual, focusDepth, memoryWave);
-    overlay.update(time, manual ? amount : 0, liveTime);
+    rings.update(liveTime, camera, canvas.height, amount);
+    telemetry.beat = rhythm.beat;
+    telemetry.yaw = (MathUtils.radToDeg(Math.atan2(camera.position.x, camera.position.z)) + 360) % 360;
+    telemetry.pitch = MathUtils.radToDeg(Math.asin(MathUtils.clamp(camera.matrixWorld.elements[9], -1, 1)));
+    overlay.update(time, manual ? amount : 0, liveTime, telemetry);
     if (time >= duration && captureSession) void finishRecording(true);
 
     if (meter) {

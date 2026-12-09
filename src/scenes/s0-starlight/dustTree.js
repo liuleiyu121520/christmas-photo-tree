@@ -1,17 +1,14 @@
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, Color, Points, Quaternion, ShaderMaterial, Vector3,
+  AdditiveBlending, BufferAttribute, BufferGeometry, Color, Points, ShaderMaterial, Vector3,
 } from 'three';
-import { PhotoField } from '../../engine/PhotoField.js';
 import { rng } from '../../engine/random.js';
 import { ease, tau, treeHeight, treeRadius } from './camera.js';
-import { createPhotoSnow } from './photoSnow.js';
 
 const levels = 10;
 const branchesPerLevel = 32;
 const layerHeight = .71;
 const branchEnds = [31, 61, 90, 117, 142, 166, 188, 208, 227, 240];
 const photoSize = .212;
-const iceDepth = -.03;
 const chargeTime = .15;
 const silver = new Color(188 / 255, 212 / 255, 1);
 const rose = new Color(1, 154 / 255, 176 / 255);
@@ -68,117 +65,33 @@ function placeBranchTip(target, offset, hero, random) {
   ], offset);
 }
 
-function makeFrozenPhotos(scene, photos, textures) {
-  const cards = new PhotoField({ photos, textures, count: photos.length, size: photoSize, blur: 2.65 });
-  cards.mesh.renderOrder = -3;
-  scene.add(cards.mesh);
-  const firstRing = Math.round(photos.length * 64 / 240);
-  const secondRing = Math.round(photos.length * 144 / 240);
-  const counts = [firstRing, secondRing - firstRing, photos.length - secondRing];
+function dustSources(count, random) {
+  const first = Math.round(count * 64 / 240);
+  const second = Math.round(count * 144 / 240);
+  const counts = [first, second - first, count - second];
   const radii = [3.25, 4.51, 5.87];
-  const flat = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2);
-  const vertical = new Vector3(0, 1, 0);
-  const turn = new Quaternion();
-  const layout = new Float32Array(photos.length * 3);
-  const spots = [];
-  for (let ring = 0, index = 0; ring < counts.length; ring++) {
-    for (let i = 0; i < counts[ring]; i++, index++) {
-      const angle = tau * (i + .5 * (ring % 2)) / counts[ring];
-      const x = Math.sin(angle) * radii[ring];
-      const z = Math.cos(angle) * radii[ring];
-      layout.set([x, iceDepth, z], index * 3);
-      spots.push({ index, angle, x, z });
-      cards.setQuaternion(index, turn.setFromAxisAngle(vertical, angle).multiply(flat));
-    }
-  }
-  cards.setPositions(layout);
-  cards.update(0);
-  for (const batch of cards.batches.values()) {
-    const base = batch.material.onBeforeCompile;
-    batch.material.onBeforeCompile = shader => {
-      base(shader);
-      shader.fragmentShader = shader.fragmentShader.replace(
-        'texture(map, atlasUv, photoBlur).rgb',
-        'texture(map, atlasUv, photoBlur * vPaint.a).rgb',
-      );
-      shader.fragmentShader = shader.fragmentShader.replace(
-        'diffuseColor.rgb *= mix(photo, vPaint.rgb, vPaint.a);',
-        `
-          vec2 p = abs(imageUv - .5);
-          float side = max(p.x,p.y);
-          float corner = length(max(p - .437, .0));
-          float cover = 1. - smoothstep(.044,.067,corner);
-          float rim = smoothstep(.440,.484,side)*cover;
-          float frozen = vPaint.a;
-          vec3 memory = mix(photo/.72, vPaint.rgb, mix(.30,.50,frozen));
-          memory *= mix(1., .44, frozen);
-          memory += rim*vec3(.16,.23,.33)*mix(1.,.65,frozen);
-          diffuseColor.rgb *= memory;
-          diffuseColor.a *= cover * mix(1., .68, frozen);
-        `,
-      );
-    };
-    batch.renderOrder = -3;
-  }
-
+  const spots = counts.flatMap((total, ring) => Array.from({ length: total }, (_, i) => {
+    const angle = tau * (i + .5 * (ring % 2)) / total;
+    return { angle, x: Math.sin(angle) * radii[ring], z: Math.cos(angle) * radii[ring], delay: random() * .105 };
+  }));
   const sweep = angle => (tau + 1.18 - angle) % tau;
   const ordered = [...spots].sort((a, b) => sweep(a.angle) - sweep(b.angle));
-  for (let i = 0; i < ordered.length; i++) {
-    ordered[i].branchLevel = branchEnds.findIndex(end => i * 240 / ordered.length < end);
-  }
-  return { cards, spots };
+  ordered.forEach((spot, i) => {
+    spot.branchLevel = branchEnds.findIndex(end => i * 240 / count < end);
+  });
+  return spots;
 }
 
-function createAfterglow(scene, spots, common) {
-  const positions = new Float32Array(spots.length * 3);
-  const timing = new Float32Array(spots.length * 2);
-  spots.forEach(({ x, z, branchLevel, delay }, i) => {
-    positions.set([x, .008, z], i * 3);
-    timing.set([branchLevel / (levels - 1), delay], i * 2);
-  });
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(positions, 3));
-  geometry.setAttribute('release', new BufferAttribute(timing, 2));
-  const material = new ShaderMaterial({
-    uniforms: common,
-    transparent: true, depthWrite: false, blending: AdditiveBlending,
-    vertexShader: `
-      attribute vec2 release;
-      uniform float instant, landing, resolutionHeight;
-      varying float flicker;
-      void main() {
-        float elapsed = instant - (2.03 + (landing - 3.08)*release.x + release.y + ${chargeTime});
-        flicker = smoothstep(0.,.045,elapsed) * (1.-smoothstep(.07,.80,elapsed));
-        gl_PointSize = max(1., 7.0 * resolutionHeight / 1080.);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
-      }
-    `,
-    fragmentShader: `
-      varying float flicker;
-      void main() {
-        vec2 d = gl_PointCoord - .5;
-        gl_FragColor = vec4(.39,.62,.86,.29*flicker*exp(-dot(d,d)*18.));
-      }
-    `,
-  });
-  const object = new Points(geometry, material);
-  object.frustumCulled = false;
-  object.renderOrder = -2;
-  scene.add(object);
-  return object;
-}
-
-export function createDustTree(scene, tree, reflections, { photos, textures, seed, compact, hero }) {
+export function createDustTree(tree, reflections, { photos, textures, seed, compact, hero, landing }) {
   const random = rng(seed + 772);
   const tipRandom = rng(seed + 1640);
   const branches = makeBranches(random);
-  const { cards, spots } = makeFrozenPhotos(scene, photos, textures);
-  for (const spot of spots) spot.delay = random() * .105;
-  const snow = createPhotoSnow(scene, cards, spots, photos, textures, rng(seed + 1903), photoSize);
+  const spots = dustSources(photos.length, random);
   const atlas = photoToDust(textures);
   const budget = compact ? 25000 : 61440;
   const samplesPerPhoto = Math.min(256, Math.max(1, Math.round(budget / photos.length)));
   const count = photos.length * samplesPerPhoto;
+  const layerEvents = Array.from({ length: levels }, (_, index) => ({ layer: index + 1, time: Infinity, count: 0 }));
   const origins = new Float32Array(count * 3);
   const positions = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3);
@@ -188,6 +101,9 @@ export function createDustTree(scene, tree, reflections, { photos, textures, see
   for (const [index, photo] of photos.entries()) {
     const spot = spots[index];
     const { angle, x, z, branchLevel } = spot;
+    const layer = layerEvents[branchLevel];
+    layer.time = Math.min(layer.time, 2.03 + chargeTime + (landing - 3.08) * branchLevel / (levels - 1) + spot.delay);
+    layer.count += samplesPerPhoto;
     const tangentX = Math.cos(angle), tangentZ = -Math.sin(angle);
     const { data, tile, width } = atlas[photo.atlas];
     for (let sample = 0; sample < samplesPerPhoto; sample++) {
@@ -249,6 +165,9 @@ export function createDustTree(scene, tree, reflections, { photos, textures, see
     focusDisc: { value: new Vector3() },
     focusAspect: { value: 16 / 9 },
     glintPulse: { value: 0 },
+    captureGlow: { value: 0 },
+    pointScale: { value: 1 },
+    snowCover: { value: 0 },
   };
   function make(group, reflected) {
     const material = new ShaderMaterial({
@@ -258,7 +177,8 @@ export function createDustTree(scene, tree, reflections, { photos, textures, see
       vertexShader: `
         attribute vec3 photoColor, origin, timing;
         attribute vec4 grain;
-        uniform float instant, landing, resolutionHeight, focusAmount, focusDepth, focusAspect, glintPulse;
+        uniform float instant, landing, resolutionHeight, focusAmount, focusDepth, focusAspect;
+        uniform float glintPulse, captureGlow, pointScale, snowCover;
         uniform vec3 focusDisc;
         varying vec3 ink;
         varying float opacity, softness;
@@ -296,6 +216,10 @@ export function createDustTree(scene, tree, reflections, { photos, textures, see
           ink *= min(1., .76/max(.01,dot(ink,vec3(.2126,.7152,.0722))*min(1.,opacity)));
           ink += vec3(.61,.75,.97) * sparkle * (1.-focusAmount*.90);
           ink *= 1. + glintPulse * isGlint * step(.95, grain.x);
+          ink *= 1. + .15 * captureGlow;
+          float coating = snowCover * rim;
+          float luminance = dot(ink, vec3(.2126,.7152,.0722));
+          ink = mix(ink, vec3(luminance), .24 * coating) * (1. + .12 * coating);
           #ifdef ICE_MIRROR
             p.y *= -.34;
             p.x += sin(p.y*21.+instant*.60) * (.053 + abs(p.y)*.060);
@@ -348,7 +272,7 @@ export function createDustTree(scene, tree, reflections, { photos, textures, see
             gl_PointSize = 1.;
             return;
           }
-          float pixelsOnCanvas = size * resolutionHeight / 1080.;
+          float pixelsOnCanvas = size * resolutionHeight / 1080. * pointScale;
           opacity *= min(1., pixelsOnCanvas);
           gl_PointSize = max(1., pixelsOnCanvas);
         }
@@ -377,11 +301,14 @@ export function createDustTree(scene, tree, reflections, { photos, textures, see
   }
   const body = make(tree, false);
   const reflected = make(reflections, true);
-  const residue = createAfterglow(scene, spots, common);
 
   return {
     count,
-    update(time, landing, height, camera, starWorld, focus, glintPulse) {
+    layerEvents,
+    update(time, landing, height, camera, focus, glintPulse, pointScale) {
+      common.captureGlow.value = ease((time - 20) / .45) * (1 - ease((time - 20.55) / .45));
+      common.pointScale.value = pointScale;
+      common.snowCover.value = ease((time - 10) / 20);
       common.glintPulse.value = glintPulse;
       common.focusAmount.value = focus?.amount ?? 0;
       if (focus?.amount > 0) {
@@ -395,10 +322,7 @@ export function createDustTree(scene, tree, reflections, { photos, textures, see
       common.instant.value = time;
       common.landing.value = landing;
       common.resolutionHeight.value = height;
-      residue.visible = time > 2.03 + chargeTime && time < landing + .03;
       body.visible = reflected.visible = time > 2.03 + chargeTime;
-      cards.mesh.visible = time < landing && time < 7.6;
-      snow.update(time, landing, camera, starWorld, height);
     },
   };
 }

@@ -2,6 +2,7 @@ import {
   AdditiveBlending, BufferAttribute, BufferGeometry, Color, Mesh, PlaneGeometry, Points, ShaderMaterial,
 } from 'three';
 import { rng } from '../../engine/random.js';
+import { createSnow } from './snow.js';
 
 function color(hex) {
   return new Color(hex).toArray().map(value => value.toFixed(7)).join(', ');
@@ -14,6 +15,7 @@ function makeBackdrop(scene, seed) {
       aspect: { value: 16 / 9 },
       focus: { value: 0 },
       auroraPulse: { value: 0 },
+      horizonHeight: { value: .38 },
     },
     depthTest: false,
     depthWrite: false,
@@ -25,7 +27,7 @@ function makeBackdrop(scene, seed) {
       }
     `,
     fragmentShader: `
-      uniform float time, aspect, focus, auroraPulse;
+      uniform float time, aspect, focus, auroraPulse, horizonHeight;
       varying vec2 vUv;
 
       float hash(vec2 p) {
@@ -77,6 +79,8 @@ function makeBackdrop(scene, seed) {
       void main() {
         vec2 uv = vUv;
         const float horizon = .38;
+        uv.y = vUv.y < horizonHeight ? vUv.y * horizon / horizonHeight
+          : horizon + (vUv.y - horizonHeight) * (1. - horizon) / (1. - horizonHeight);
         vec3 sky = mix(vec3(${color('#0f1b33')}), vec3(${color('#070d1c')}), smoothstep(.0, 1.0, uv.y));
         float air = exp(-pow((uv.y - horizon) * 2.6, 2.0));
         sky += aurora(uv) + vec3(.004, .009, .016) * air;
@@ -147,55 +151,6 @@ function makeBackdrop(scene, seed) {
   return material;
 }
 
-function makeSnow(scene, count, layer, random) {
-  const positions = new Float32Array(count * 3);
-  const flakes = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) {
-    positions.set([random() * 2 - 1, random() * 2 - 1, 0], i * 3);
-    flakes.set([random(), random(), random()], i * 3);
-  }
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(positions, 3));
-  geometry.setAttribute('flake', new BufferAttribute(flakes, 3));
-  const material = new ShaderMaterial({
-    uniforms: { time: { value: 0 }, pixelHeight: { value: 1080 }, layer: { value: layer } },
-    transparent: true,
-    depthTest: false,
-    depthWrite: false,
-    vertexShader: `
-      attribute vec3 flake;
-      uniform float time, pixelHeight, layer;
-      varying float opacity;
-      void main() {
-        float fall = mix(.014, .040, flake.x) * mix(.45, 1.0, layer / 2.0);
-        float x = position.x + sin(time * (.12 + .08 * flake.y) + flake.x * 15.0) * (.015 + .04 * layer);
-        float y = mod(position.y + 1.0 - time * fall, 2.0) - 1.0;
-        gl_Position = vec4(x, y, -.8, 1.0);
-        float size = layer < .5 ? 1.0 : (layer < 1.5 ? 2.0 + flake.y : 10.0 + 14.0 * flake.y);
-        gl_PointSize = max(1.0, size * pixelHeight / 1080.0);
-        opacity = layer < .5 ? (.12 + .16 * flake.z) :
-          (layer < 1.5 ? (.13 + .23 * flake.z) : (.15 + .20 * flake.z));
-      }
-    `,
-    fragmentShader: `
-      uniform float layer;
-      varying float opacity;
-      void main() {
-        vec2 p = gl_PointCoord - .5;
-        float distanceToCenter = length(p);
-        float shape = layer > 1.5 ? exp(-distanceToCenter * distanceToCenter * 15.0) :
-          1.0 - smoothstep(.05, .50, distanceToCenter);
-        gl_FragColor = vec4(.48, .68, .86, shape * opacity);
-      }
-    `,
-  });
-  const snow = new Points(geometry, material);
-  snow.frustumCulled = false;
-  snow.renderOrder = layer === 0 ? -10 : 29 + layer;
-  scene.add(snow);
-  return material;
-}
-
 function makeRipples(scene, random) {
   const ringCount = 4;
   const perRing = 1050;
@@ -260,7 +215,7 @@ function makeRipples(scene, random) {
 export function createWorld(scene, { seed = 2026 } = {}) {
   const random = rng(seed + 409);
   const backdrop = makeBackdrop(scene, seed);
-  const snow = [makeSnow(scene, 800, 0, random), makeSnow(scene, 300, 1, random), makeSnow(scene, 25, 2, random)];
+  const snow = createSnow(scene, random, seed);
   const ripples = makeRipples(scene, random);
   return {
     update(time, camera, pixelHeight, focus, rhythm) {
@@ -268,10 +223,8 @@ export function createWorld(scene, { seed = 2026 } = {}) {
       backdrop.uniforms.auroraPulse.value = rhythm.aurora;
       backdrop.uniforms.time.value = time;
       backdrop.uniforms.aspect.value = camera.aspect;
-      for (const material of snow) {
-        material.uniforms.time.value = time;
-        material.uniforms.pixelHeight.value = pixelHeight;
-      }
+      backdrop.uniforms.horizonHeight.value = .38 + .47 * Math.min(1, Math.max(0, (camera.matrixWorld.elements[9] - .03) / .62));
+      snow.update(time, pixelHeight, focus);
       ripples.uniforms.time.value = time;
       ripples.uniforms.pixelHeight.value = pixelHeight;
       ripples.uniforms.beatRings.value = rhythm.ringAges ? 1 : 0;
