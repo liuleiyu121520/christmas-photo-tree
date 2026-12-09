@@ -14,7 +14,7 @@ import { createClockTree } from './clock-tree.js';
 import { addStarBurst } from './effects.js';
 import { createOverlays } from './overlays.js';
 import { createRideControls, rideEnd, rideProgress, rideStart, rideTime } from './ride-controls.js';
-import { RibbonCurve } from './route.js';
+import { RibbonCurve, treeBottom } from './route.js';
 import './style.css';
 
 const params = readParams();
@@ -259,8 +259,26 @@ async function run() {
     const distance = Math.max(17.8, 11.2 / camera.aspect) * (1 + .29 * pullback);
     wideEye.set(Math.sin(orbit) * distance, 4.5 + 1.2 * pullback, Math.cos(orbit) * distance);
     wideAim.set(0, -.25 - 1.24 * pullback, 0);
+    let wideFov = 39;
+    if (!params.record && !recording) {
+      // Fit the star and the nearest edge of the clock dial within the visible canvas.
+      const height = Math.max(1, viewport.clientHeight);
+      const tilt = Math.atan2(wideEye.y - wideAim.y, distance);
+      const sine = Math.sin(tilt), cosine = Math.cos(tilt);
+      const starDelta = star.position.y - wideEye.y;
+      const starHeight = starDelta * cosine + distance * sine + .52;
+      const starDepth = distance * cosine - starDelta * sine;
+      const groundDelta = treeBottom - .3 - wideEye.y;
+      const groundHeight = groundDelta * cosine + (distance - 4.25) * sine;
+      const groundDepth = (distance - 4.25) * cosine - groundDelta * sine;
+      const topLimit = Math.max(.01, 1 - 200 / height);
+      const bottomLimit = Math.max(.01, 1 - 32 / height);
+      const tangent = Math.max(Math.tan(degToRad(wideFov / 2)),
+        starHeight / (starDepth * topLimit), -groundHeight / (groundDepth * bottomLimit));
+      wideFov = radToDeg(2 * Math.atan(tangent));
+    }
     const rideFov = radToDeg(2 * Math.atan(.60 / camera.aspect));
-    camera.fov = lerp(lerp(55, rideFov, closeup), 39, wideMix);
+    camera.fov = lerp(lerp(55, rideFov, closeup), wideFov, wideMix);
     camera.filmOffset = -.24 * camera.getFilmWidth() * closeup * (1 - wideMix);
     camera.updateProjectionMatrix();
     camera.position.copy(rideEye).lerp(wideEye, wideMix);

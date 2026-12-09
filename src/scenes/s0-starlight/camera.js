@@ -127,10 +127,11 @@ export function glideRange(from, to) {
   ];
 }
 
-export function createCameraPath(camera, portrait) {
+export function createCameraPath(camera, portrait, frameHeight = null) {
   const aim = new Vector3();
   const closeAim = new Vector3(), eye = new Vector3(), nextEye = new Vector3(), nextAim = new Vector3();
   const track = new Vector3(), ahead = new Vector3(), rail = new Vector3();
+  const framePoint = new Vector3(), groundPoint = new Vector3();
   camera.fov = 35;
   camera.updateProjectionMatrix();
   return (time, landing, lead, interactionAngle, zoom, shot = null, view = null, frame = null) => {
@@ -168,6 +169,29 @@ export function createCameraPath(camera, portrait) {
       camera.position.lerp(eye, entrance);
       aim.lerp(closeAim.set(0, level, 0), entrance);
       camera.fov = value(portrait ? 6 : 5);
+    }
+
+    if (frameHeight && (shot?.amount ?? 0) < 1) {
+      // Fit the automatic wide view before applying any user-controlled view.
+      camera.lookAt(aim);
+      camera.updateMatrixWorld();
+      const height = Math.max(1, frameHeight());
+      const topLimit = 1 - 2 * Math.min(98, height * .35) / height;
+      const bottomLimit = 1 - 2 * Math.min(18, height * .1) / height;
+      framePoint.copy(lead).applyMatrix4(camera.matrixWorldInverse);
+      let requiredTangent = (framePoint.y + (portrait ? .65 : .55)) / -framePoint.z / topLimit;
+      const forward = camera.matrixWorld.elements;
+      const horizontal = Math.hypot(forward[8], forward[10]);
+      if (horizontal > 0) {
+        const x = forward[8] / horizontal * (treeRadius + .1);
+        const z = forward[10] / horizontal * (treeRadius + .1);
+        for (const side of [-1, 1]) {
+          groundPoint.set(x * side, .20, z * side).applyMatrix4(camera.matrixWorldInverse);
+          requiredTangent = Math.max(requiredTangent, -groundPoint.y / -groundPoint.z / bottomLimit);
+        }
+      }
+      const fittedFov = MathUtils.radToDeg(2 * Math.atan(requiredTangent));
+      camera.fov = MathUtils.lerp(camera.fov, Math.max(camera.fov, fittedFov), 1 - (shot?.amount ?? 0));
     }
 
     if (shot?.manual && (view || frame)) applyFreeView(camera, aim, view, frame);

@@ -140,7 +140,7 @@ async function run() {
     preparePhotoAudio(player, ornaments.items, params.seed, journey.hangEvents),
   ]);
   overlay.setTerminalEvents(terminalEvents(landing, dust, journey, assets.photos, nearby));
-  const cameraPath = createCameraPath(camera, portrait);
+  const cameraPath = createCameraPath(camera, portrait, params.record ? null : () => viewport.clientHeight);
   const timeline = createSceneTimeline({ duration });
   const spot = new Vector3();
   const firstEye = new Vector3(), secondEye = new Vector3(), pickCenter = new Vector3();
