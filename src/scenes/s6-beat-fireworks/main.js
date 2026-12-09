@@ -11,7 +11,6 @@ import { ascent, burstsForBeat, capacity, duration, height, lifetime, makeBurst,
 import './style.css';
 
 const params = readParams();
-const help = '把你喜欢的音乐命名为 bgm.mp3 放进 public/music/，烟花会自动跟着它的节奏';
 
 async function run() {
   const stage = createStage({ ratio: params.ratio, bloom: { strength: .63, radius: .43, threshold: .77 } });
@@ -23,6 +22,9 @@ async function run() {
   viewport.append(message);
 
   const [photos, player] = await Promise.all([loadPhotos(), loadMusic()]);
+  const help = player.synthesized
+    ? '把你喜欢的音乐命名为 bgm.mp3 放进 public/music/，烟花会自动跟着它的节奏'
+    : '烟花正在跟着背景音乐的节奏绽放';
   const beats = await player.getBeatTimes().catch(() => []);
   const loopingBeats = repeatBeats(beats, player.duration);
   const show = makeShow(beats, player.duration, params.seed);
