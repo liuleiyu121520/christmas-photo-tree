@@ -83,8 +83,21 @@ export function getHangPoints(count, seed, occupied = []) {
   }
   const blocked = occupied.map(item => {
     const center = item.center ?? item;
-    return Array.isArray(center) ? new Vector3().fromArray(center) : new Vector3(center.x, center.y, center.z);
+    return {
+      point: Array.isArray(center) ? new Vector3().fromArray(center) : new Vector3(center.x, center.y, center.z),
+      horizontal: .24 + (item.size ?? .2) * .5,
+      vertical: .20 + (item.size ?? .2) * .5,
+    };
   });
+  const tooClose = (point, other) => {
+    const dx = point.x - other.point.x;
+    const dy = point.y - other.point.y;
+    const dz = point.z - other.point.z;
+    const horizontal = other.horizontal ?? .46;
+    const vertical = other.vertical ?? .42;
+    return dx * dx + dy * dy + dz * dz < .39 ** 2
+      || (Math.abs(dy) < vertical && dx * dx + dz * dz < horizontal * horizontal);
+  };
   const placed = [];
   const layerCandidates = [];
   for (let layer = 0; layer < levels; layer++) {
@@ -120,8 +133,7 @@ export function getHangPoints(count, seed, occupied = []) {
           .sort((a, b) => a.separation - b.separation);
         for (const { candidate } of options) {
           const center = new Vector3().fromArray(candidate.center);
-          if ([...blocked, ...placed.map(item => item.point), ...selected.map(item => item.point)]
-            .some(other => center.distanceToSquared(other) < .35 ** 2)) continue;
+          if ([...blocked, ...placed, ...selected].some(other => tooClose(center, other))) continue;
           candidate.point = center;
           selected.push(candidate);
           break;
@@ -140,8 +152,7 @@ export function getHangPoints(count, seed, occupied = []) {
       if (placed.length >= count || placed.filter(item => item.layer === layer).length >= 12) break;
       if (placed.includes(candidate)) continue;
       const point = new Vector3().fromArray(candidate.center);
-      if ([...blocked, ...placed.map(item => item.point)]
-        .some(other => point.distanceToSquared(other) < .35 ** 2)) continue;
+      if ([...blocked, ...placed].some(other => tooClose(point, other))) continue;
       candidate.point = point;
       placed.push(candidate);
     }

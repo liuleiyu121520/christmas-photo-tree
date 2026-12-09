@@ -5,7 +5,7 @@ import { loadPhotos } from '../../engine/loadPhotos.js';
 import { readParams } from '../../engine/params.js';
 import { createStage } from '../../engine/stage.js';
 import { createSceneTimeline } from '../../engine/timeline.js';
-import { cameraTurn, createCameraPath, ease, filmDuration as duration, flight, glideRange, orbit, orbitResumeIntegral, power2, treeTime } from './camera.js';
+import { cameraTurn, createCameraPath, ease, filmDuration as duration, flight, glideRange, greetingReturn, orbit, orbitResumeIntegral, power2, treeTime } from './camera.js';
 import { createCrystalStar } from './crystalStar.js';
 import { createDustTree } from './dustTree.js';
 import { createFireflies } from './fireflies.js';
@@ -13,7 +13,7 @@ import { createMeteors } from './meteors.js';
 import { createOrnaments } from './ornaments.js';
 import { createOverlay } from './overlay.js';
 import { preparePhotoAudio } from './photoAudio.js';
-import { createPhotoJourney } from './photoJourney.js';
+import { createPhotoJourney, photoSpiralTurns } from './photoJourney.js';
 import { startSceneRecording } from './recording.js';
 import { createRibbon } from './ribbon.js';
 import { createRhythm } from './rhythm.js';
@@ -175,7 +175,7 @@ function terminalEvents(landing, dust, journey, photos, nearby) {
     { time: landing, text: 'star.land() · bloom ↑', burst: true },
     { time: 9.5, text: 'wind.curl() · gathering' },
     { time: 10, text: `photos.stream(120) · bank=${photos.length}`, burst: true },
-    { time: 12.5, text: 'photos.spiral() · 2 turns' },
+    { time: 12.5, text: `photos.spiral() · ${photoSpiralTurns} turns` },
     { time: 14.5, text: 'star.bloom()', burst: true },
     { time: 15.8, text: 'photos.snowfall(120)' },
     ...journey.hangEvents.filter((entry, index) => index % 12 === 0).map(({ time, item }) => ({
@@ -190,7 +190,7 @@ function terminalEvents(landing, dust, journey, photos, nearby) {
     { time: 24.3, text: `camera.rackFocus(orb[01] → polaroid[#${photoNumber(nearby.photo)}])` },
     { time: 26, text: 'camera.glide(ribbon)', burst: true },
     { time: 28, text: 'camera.rise() · gain=1.0' },
-    { time: 28.8, text: 'greeting.restore() ... OK' },
+    { time: greetingReturn, text: 'greeting.restore() ... OK' },
     { time: 29, text: 'camera.orbit() · 5°/s' },
   ];
 }
@@ -484,7 +484,7 @@ async function run() {
     const manual = Boolean(clickShot);
     const visitTime = now - (clickShot?.start ?? now);
     const opening = manual ? (clickShot.from ? 1 : power2(visitTime / clickShot.length)) : ease((time - 22.5) / .94);
-    const closing = manual ? ease((now - (clickShot.leaving ?? now)) / .95) : ease((time - 28) / 1.55);
+    const closing = manual ? ease((now - (clickShot.leaving ?? now)) / .95) : ease((time - 28) / 1.24);
     const amount = opening * (1 - closing);
     let first = hero, second, transition = 0, glide = null;
     if (manual) {
@@ -546,10 +546,12 @@ async function run() {
       focus = shotView;
     } else shotView.amount = 0;
     const elevated = ease((camera.matrixWorld.elements[9] - .10) / .40) * (1 - amount);
+    const portraitSpiral = portrait ? ease((liveTime - 11.15) / .95) * (1 - ease((liveTime - 13.15) / 1.0)) : 0;
     const rhythm = rhythmAt(liveTime);
     world.update(liveTime, camera, canvas.height, amount, rhythm);
     meteors.update(liveTime, camera, canvas.height, amount);
-    dust.update(liveTime, landing, canvas.height, camera, focus, rhythm.glint, 1 - (portrait ? .28 : .07) * elevated);
+    dust.update(liveTime, landing, canvas.height, camera, focus, rhythm.glint,
+      (1 - (portrait ? .28 : .07) * elevated) * (1 - .13 * portraitSpiral));
     const fireflyTime = liveTime - 7 * ease((liveTime - 9.5) / 11.5);
     fireflies.update(fireflyTime, landing, canvas.height, amount, focusDepth);
     ribbonGlide.amount = glide ? Math.sin(Math.PI * transition) : 0;
@@ -560,7 +562,8 @@ async function run() {
     ribbon.update(liveTime, landing, camera.aspect, amount, focusDepth, ribbonGlide);
     const impact = star.update(liveTime, landing, camera, spot, portrait);
     const portraitWide = portrait ? .25 * ease((liveTime - 9.5) / 3) * (1 - amount) : 0;
-    bloomPass.strength = .72 * (1 - .70 * amount) * (1 - (portrait ? .53 : .12) * elevated) * (1 - portraitWide) + .18 * impact;
+    bloomPass.strength = .72 * (1 - .70 * amount) * (1 - (portrait ? .53 : .12) * elevated)
+      * (1 - portraitWide) * (1 - .22 * portraitSpiral) + .18 * impact;
     const memoryWave = elapsedAfterEnd >= 12 ? elapsedAfterEnd % 12 : time >= 21.2 && time < 23.3 ? time - 21.2 : -1;
     const orb = first.kind === 'orb' ? first : second?.kind === 'orb' ? second : null;
     const featuredAmount = orb === first ? 1 - (focus?.blend ?? 0) : (focus?.blend ?? 0);

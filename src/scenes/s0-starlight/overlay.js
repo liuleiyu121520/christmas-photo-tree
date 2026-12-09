@@ -1,5 +1,5 @@
 import { CanvasTexture, Color, Mesh, PlaneGeometry, ShaderMaterial, SRGBColorSpace } from 'three';
-import { ease } from './camera.js';
+import { ease, greetingReturn } from './camera.js';
 import { assetUrl } from '../../engine/params.js';
 import { createTerminal } from './terminal.js';
 
@@ -194,7 +194,7 @@ export function createOverlay(scene, { text = '', name = '', portrait = false } 
     update(time, interactiveFocus = 0, terminalTime = time, telemetry, shot = null) {
       const entrance = ease((time - 8.5) / 1);
       const departure = (1 - ease((time - 10) / .5)) ** 3;
-      const returnFade = ease((time - 28.8) / .8);
+      const returnFade = ease((time - greetingReturn) / .29);
       const interactiveFade = 1 - ease(interactiveFocus);
       const outroLayout = ease((time - 28.55) / .65);
       const shadeOpacity = .55 * outroLayout * interactiveFade;

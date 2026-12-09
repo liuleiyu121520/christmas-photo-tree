@@ -10,7 +10,9 @@ import { getHangPoints } from './dustTree.js';
 
 const count = 120;
 const firstAngle = 2.55;
-const spacing = .00635;
+export const photoSpiralTurns = 2.7;
+const spacing = 1.16;
+const spiralSamples = 768;
 const up = new Vector3(0, 1, 0);
 const zero = new Vector3();
 const matrix = new Matrix4();
@@ -39,19 +41,53 @@ const clamp = value => Math.max(0, Math.min(1, value));
 
 function spiral(progress, target) {
   const p = clamp(progress);
-  const angle = firstAngle - tau * 2 * p;
-  const radius = treeRadius * Math.pow(1 - p, .91) * 1.18 + .5;
-  return target.set(Math.sin(angle) * radius, .3 + (treeHeight - .7) * p, Math.cos(angle) * radius);
+  const angle = firstAngle - tau * photoSpiralTurns * p;
+  const radius = treeRadius * Math.pow(1 - p, .91) * 1.18 + .8;
+  return target.set(Math.sin(angle) * radius, .9 + (treeHeight - 1.3) * p, Math.cos(angle) * radius);
 }
 
-function leaderProgress(time) {
-  if (time <= 12.5) return .82 * clamp((time - 10) / 2.5);
-  return .82 + .18 * ease((time - 12.5) / 2);
+const flightWidth = progress => .42 - .16 * progress;
+const lowerTurnClearance = progress => 1 + .30 * (1 - ease((progress - .10) / .07));
+
+// Measure distance in local card widths so tighter turns retain the same breathing room.
+const spiralDistance = new Float64Array(spiralSamples + 1);
+{
+  const previous = spiral(0, new Vector3()), next = new Vector3();
+  for (let index = 1; index <= spiralSamples; index++) {
+    const progress = index / spiralSamples;
+    const midpoint = progress - .5 / spiralSamples;
+    spiral(progress, next);
+    spiralDistance[index] = spiralDistance[index - 1]
+      + next.distanceTo(previous) / (flightWidth(midpoint) * lowerTurnClearance(midpoint));
+    previous.copy(next);
+  }
+}
+const spiralLength = spiralDistance[spiralSamples];
+const paradeLength = Math.min(spiralLength, (count - 1) * spacing + 1.15);
+
+function leaderDistance(time) {
+  if (time <= 12.5) {
+    const approach = clamp((time - 10) / 2.5);
+    const brake = clamp((approach - .8) / .2);
+    return paradeLength * (approach - .1 * brake * brake) / .9;
+  }
+  return paradeLength + (spiralLength - paradeLength) * ease((time - 12.5) / 2);
+}
+
+function progressAt(distance) {
+  if (distance <= 0) return 0;
+  let lo = 0, hi = spiralSamples;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (spiralDistance[mid] < distance) lo = mid;
+    else hi = mid;
+  }
+  return (lo + clamp((distance - spiralDistance[lo]) / (spiralDistance[hi] - spiralDistance[lo]))) / spiralSamples;
 }
 
 // Tree-local position, so the same sample follows the tree's rotation during a seek.
 export function leadAt(time, target = new Vector3()) {
-  return spiral(leaderProgress(time), target);
+  return spiral(progressAt(leaderDistance(time)), target);
 }
 
 function bezier(target, a, b, c, d, value) {
@@ -90,7 +126,7 @@ function makeBatch(texture, dates, capacity, rear = false) {
   geometry.setAttribute('dateTile', new InstancedBufferAttribute(new Float32Array(capacity * 4), 4));
   geometry.setAttribute('appearance', new InstancedBufferAttribute(new Float32Array(capacity * 4), 4));
   const material = new ShaderMaterial({
-    uniforms: { image: { value: texture }, dates: { value: dates } },
+    uniforms: { image: { value: texture }, dates: { value: dates }, paperLight: { value: 0 } },
     transparent: true,
     depthWrite: true,
     side: DoubleSide,
@@ -108,6 +144,7 @@ function makeBatch(texture, dates, capacity, rear = false) {
     `,
     fragmentShader: `
       uniform sampler2D image, dates;
+      uniform float paperLight;
       varying vec4 vTile, vDateTile, vAppearance;
       varying vec2 vUv;
       float roundedBox(vec2 p, vec2 b, float r) {
@@ -126,7 +163,7 @@ function makeBatch(texture, dates, capacity, rear = false) {
         vec3 photograph = texture2D(image, uv, vAppearance.y).rgb;
         float sweep = exp(-pow((photoUv.x + photoUv.y * .22 - vAppearance.z) * 17., 2.));
         photograph += vec3(.09,.10,.11) * sweep * vAppearance.w;
-        vec3 paper = vec3(.76,.80,.83);
+        vec3 paper = vec3(.76,.80,.83) + paperLight * vec3(.13,.12,.11);
         vec2 dateUv = (card + vec2(.5) - vec2(.13, .012)) / vec2(.74, .078);
         float dateInside = step(0.,dateUv.x)*step(dateUv.x,1.)*step(0.,dateUv.y)*step(dateUv.y,1.);
         vec4 dateInk = texture2D(dates, vDateTile.xy + clamp(dateUv, 0., 1.) * vDateTile.zw);
@@ -196,7 +233,7 @@ export function createPhotoJourney(scene, { photos, textures, seed = 2026, ornam
     kind: 'polaroid',
     id: index,
     photo: deck[(32 + index) % deck.length],
-    size: .27 + .025 * random(),
+    size: .32 + .04 * random(),
     phase: random() * tau,
     swayRate: tau / (2.2 + random() * 2.1),
     basePhoto: (32 + index) % deck.length,
@@ -342,6 +379,9 @@ export function createPhotoJourney(scene, { photos, textures, seed = 2026, ornam
     const focusDepth = focus?.depth ?? (focus?.center ? -world.copy(focus.center).applyMatrix4(camera.matrixWorldInverse).z : 0);
     const swaps = swapsAt(time);
     const projectionScale = pixelHeight * camera.projectionMatrix.elements[5] * .5;
+    const lead = leaderDistance(time);
+    const paperLight = ease((time - 20.8) / .58) * (1 - focusAmount);
+    const bloom = 1 - (1 - clamp((time - 14.5) / .9)) ** 3;
     for (const card of cards) {
       const { index, item } = card;
       const arrival = 10 + index * .01;
@@ -352,24 +392,26 @@ export function createPhotoJourney(scene, { photos, textures, seed = 2026, ornam
         if (next !== item.photo) { item.photo = next; item.texture = null; }
         photo = item.photo;
       }
-      const travel = ease((time - arrival) / .55);
-      const progress = Math.max(0, leaderProgress(Math.min(time, 14.5)) - index * spacing);
+      const distance = lead - index * spacing;
+      const progress = progressAt(distance);
+      const entry = ease((time - arrival) / .55);
+      const travel = Math.min(entry, 1 + Math.min(0, distance) / 80);
       spiral(progress, card.current);
       if (travel < 1) {
         start.copy(localCamera).addScaledVector(cameraForward, 4.5).addScaledVector(cameraRight, -7).addScaledVector(cameraUp, -4.5);
         control1.copy(localCamera).addScaledVector(cameraForward, 5.5).addScaledVector(cameraRight, -4).addScaledVector(cameraUp, -2);
         control2.copy(card.current).addScaledVector(cameraRight, -2).addScaledVector(cameraUp, -.3);
-        bezier(point, start, control1, control2, card.current, travel);
+        bezier(point, start, control1, control2, card.current, clamp(travel));
       } else point.copy(card.current);
-      let width = .55 - .23 * progress;
+      let width = flightWidth(progress);
       let alpha = ease((time - arrival) / .12);
       let wobble = 0;
       let orientation = 0;
-      const bloom = 1 - (1 - clamp((time - 14.5) / .9)) ** 3;
       if (bloom > 0) {
         point.lerp(card.canopy, bloom);
         point.y += .045 * Math.sin(time * .8 + card.phase) * bloom;
-        width = width * (1 - .26 * bloom);
+        const bloomWidth = .55 - .23 * (1 - index * .00635);
+        width += (bloomWidth * .74 - width) * bloom;
       }
       const finish = index < 32 ? item.captureAt : item.hangAt;
       const falling = clamp((time - card.startFall) / Math.max(.15, finish - card.startFall));
@@ -394,12 +436,15 @@ export function createPhotoJourney(scene, { photos, textures, seed = 2026, ornam
         alpha = 1;
       }
       if (alpha < .005) continue;
+      const angleToCamera = point.x * localCamera.x + point.z * localCamera.z;
+      const facing = angleToCamera / ((Math.hypot(point.x, point.z) * Math.hypot(localCamera.x, localCamera.z)) || 1);
       direction.set(point.x, 0, point.z).normalize();
       if (bloom > 0 && falling < 1) {
         end.copy(point).sub(zero.set(0, treeHeight, 0)).normalize();
         direction.lerp(end, bloom * (1 - falling) * .7).normalize();
       }
-      direction.multiplyScalar(.65).addScaledVector(end.copy(localCamera).sub(point).normalize(), .35).normalize();
+      const gaze = .35 + .25 * ease((facing + .92) / .53) * (1 - bloom);
+      direction.multiplyScalar(1 - gaze).addScaledVector(end.copy(localCamera).sub(point).normalize(), gaze).normalize();
       matrix.lookAt(direction, zero.set(0, 0, 0), up);
       quaternion.setFromRotationMatrix(matrix);
       if (orientation > 0) {
@@ -407,8 +452,6 @@ export function createPhotoJourney(scene, { photos, textures, seed = 2026, ornam
         quaternion.multiply(turn.setFromAxisAngle(horizontalAxis, Math.sin(time * card.rate + card.phase) * card.tilt * orientation));
       }
       if (wobble) quaternion.multiply(turn.setFromAxisAngle(normalAxis, wobble));
-      const angleToCamera = point.x * localCamera.x + point.z * localCamera.z;
-      const facing = angleToCamera / ((Math.hypot(point.x, point.z) * Math.hypot(localCamera.x, localCamera.z)) || 1);
       if (time < 14.3 && travel >= 1 && facing < -.1 && deck.length > count) {
         photo = deck[(index + count) % deck.length];
       }
@@ -453,6 +496,7 @@ export function createPhotoJourney(scene, { photos, textures, seed = 2026, ornam
     }
     for (const batch of [...front, ...rear, ...mediumBatches.values()]) {
       if (!batch.count) continue;
+      batch.material.uniforms.paperLight.value = paperLight;
       batch.instanceMatrix.needsUpdate = true;
       batch.geometry.attributes.tile.needsUpdate = true;
       batch.geometry.attributes.dateTile.needsUpdate = true;

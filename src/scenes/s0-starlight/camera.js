@@ -4,6 +4,7 @@ export const treeHeight = 8;
 export const treeRadius = 3.65;
 export const flightStart = 2.5;
 export const filmDuration = 32;
+export const greetingReturn = 29.6;
 export const tau = Math.PI * 2;
 export const unit = value => MathUtils.clamp(value, 0, 1);
 export const ease = value => {
@@ -69,7 +70,7 @@ export function treeTime(time) {
 const journeyViews = [
   [9.5, 17.55, 28.25, -4.2, 3.50, 35, 35],
   [10.8, 12.5, 14.8, -1.7, 2.90, 47, 66],
-  [12.5, 5.72, 6.29, -2.0, 2.00, 99, 124],
+  [12.5, 6.82, 7.72, 4, 2.525, 88, 118],
   [13.58, 8.0, 10.2, 1.5, 3.74, 70, 88],
   [14.5, 15.8, 21.8, 7.5, 5.20, 49, 58],
   [15.38, 22, 26, 10, 6.72, 42, 61],
@@ -77,7 +78,7 @@ const journeyViews = [
   [18.0, 18.9, 24.2, 15, 5.12, 40, 48],
   [21.0, 17.8, 26.7, 15, 3.62, 35, 35],
   [28.0, 17.8, 26.7, 15, 3.62, 35, 35],
-  [30.1, 27.5, 40, 38, 2.4, 35, 35],
+  [29.34, 27.5, 40, 38, 2.4, 35, 35],
 ];
 const up = new Vector3(0, 1, 0);
 
@@ -123,7 +124,7 @@ export function createCameraPath(camera, portrait) {
       const pitch = MathUtils.degToRad(value(3));
       const range = zoom * value(portrait ? 2 : 1);
       const spiralView = ease((time - 10.8) / 1.7) * (1 - ease((time - 12.5) / 1.08));
-      const level = value(4) + (portrait ? .53 : 0) * spiralView;
+      const level = value(4) + (portrait ? .24 : 0) * spiralView;
       eye.set(Math.sin(angle) * range * Math.cos(pitch), level + range * Math.sin(pitch),
         Math.cos(angle) * range * Math.cos(pitch));
       camera.position.lerp(eye, entrance);
