@@ -254,13 +254,14 @@ function makeClockTracks(scene, seed) {
   tail.frustumCulled = false;
   scene.add(tail);
 
-  return (time, activeLayer, fraction, pointerVisible) => {
+  return (time, activeLayer, fraction, pointerVisible, heroIsolation) => {
     tracks.forEach((track, layer) => {
       const progress = (time - (1.5 + layer * .5)) / .5;
       const drawn = Math.min(segments, Math.max(0, Math.floor(progress * segments)));
       track.geometry.setDrawRange(0, drawn * 2);
       track.visible = drawn > 0;
-      track.material.opacity = .58 - .36 * smoothstep(progress, 1, 1.65);
+      const crown = smoothstep((layer + .5) / 12, .55, .70);
+      track.material.opacity = (.58 - .36 * smoothstep(progress, 1, 1.65)) * (1 - heroIsolation * crown);
     });
     dustMaterial.uniforms.time.value = time;
     tail.visible = pointerVisible && fraction > 0;
@@ -313,7 +314,7 @@ export function createClockTree(scene, { photos, textures, seed = 2026 }) {
       const radial = radius * (.28 + .72 * Math.sqrt(random()));
       const y = treeBottom + height * treeHeight + (random() - .5) * .38;
       positions.set([Math.sin(angle) * radial, y, Math.cos(angle) * radial], index * 3);
-      details.push({ angle, height, reveal: 1.5 + layer * .5 + fraction * .5 });
+      details.push({ angle, height, crown: smoothstep(height, .55, .70), reveal: 1.5 + layer * .5 + fraction * .5 });
       leaves.setPhoto(index, buckets[layer][i % buckets[layer].length]);
       leaves.setScale(index, .78 + random() * .4);
       leaves.setOpacity(index, 0);
@@ -351,7 +352,7 @@ export function createClockTree(scene, { photos, textures, seed = 2026 }) {
   const lastTint = new Float32Array(leafCount).fill(-1);
   const lastFlip = new Float32Array(leafCount).fill(-1);
 
-  function update(time, focus = 0) {
+  function update(time, focus = 0, heroIsolation = 0) {
     rideFocus.value = focus;
     const scan = Math.max(0, Math.min(11.999999, (time - 1.5) / .5));
     const activeLayer = Math.floor(scan);
@@ -371,7 +372,7 @@ export function createClockTree(scene, { photos, textures, seed = 2026 }) {
     axis.position.y = treeBottom + (treeHeight + .8) * axisProgress / 2;
     axis.material.opacity = (.18 + .30 * smoothstep(time, 0, .5))
       * (1 - .70 * smoothstep(time, 1.5, 2.3)) * (1 - smoothstep(time, 8, 9));
-    updateTracks(time, activeLayer, fraction, pointer.visible);
+    updateTracks(time, activeLayer, fraction, pointer.visible, heroIsolation);
     markers.forEach((marker, layer) => {
       const elapsed = time - (1.5 + layer * .5);
       const opacity = smoothstep(elapsed, 0, .09) * (1 - smoothstep(elapsed, .43, .75));
@@ -388,7 +389,7 @@ export function createClockTree(scene, { photos, textures, seed = 2026 }) {
     }
     details.forEach((leaf, i) => {
       const elapsed = time - leaf.reveal;
-      const opacity = Math.fround(smoothstep(elapsed, 0, .045));
+      const opacity = Math.fround(smoothstep(elapsed, 0, .045) * (1 - heroIsolation * leaf.crown));
       const flip = Math.fround(smoothstep(elapsed, .015, .18));
       const highlight = Math.exp(-(((leaf.height - wave) / .075) ** 2));
       const tint = Math.fround(Math.min(1, 1 - .8 * flip + .42 * highlight * flip));

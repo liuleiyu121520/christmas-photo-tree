@@ -55,22 +55,24 @@ export function createOverlays(camera, { title, name, heroTexture, heroAspect, h
   const photo = makeLayer(heroTexture, 21);
 
   const vignette = new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({
-    transparent: true, depthTest: false, depthWrite: false,
+    transparent: true, depthTest: true, depthWrite: false,
     uniforms: { opacity: { value: 0 } },
     vertexShader: `
       varying vec2 screenUv;
-      void main() { screenUv = uv; gl_Position = vec4(position.xy, 0., 1.); }
+      void main() { screenUv = uv; gl_Position = vec4(position.xy, 1., 1.); }
     `,
     fragmentShader: `
       varying vec2 screenUv;
       uniform float opacity;
       void main() {
-        float edge = smoothstep(.17, .70, length(screenUv - .5));
-        gl_FragColor = vec4(0., 0., 0., opacity * (.75 + edge * .04));
+        float edge = smoothstep(.12, .68, length(screenUv - .5));
+        float transmission = mix(.25, .12, edge);
+        gl_FragColor = vec4(0., 0., 0., opacity * (1. - transmission));
       }
     `,
   }));
-  vignette.renderOrder = 19;
+  // Behind the clock star and its sparks, over the sky and the brass floor.
+  vignette.renderOrder = -25;
   vignette.frustumCulled = false;
   camera.add(vignette);
 
@@ -121,7 +123,7 @@ export function createOverlays(camera, { title, name, heroTexture, heroAspect, h
   }
 
   let heroBounds;
-  function update({ titleOpacity, greetingOpacity, reveal, dateOpacity, heroX, heroY, hud }) {
+  function update({ titleOpacity, greetingOpacity, reveal, heroIsolation, dateOpacity, heroX, heroY, hud }) {
     viewHeight = 4 * Math.tan(MathUtils.degToRad(camera.fov / 2));
     viewWidth = viewHeight * camera.aspect;
     caption(intro, .5, .17, Math.min(viewWidth * .82, viewHeight * .72), titleOpacity);
@@ -142,8 +144,8 @@ export function createOverlays(camera, { title, name, heroTexture, heroAspect, h
       x: heroX, y: heroY, halfWidth: width / (2 * viewWidth), halfHeight: height / (2 * viewHeight),
     } : null;
     const border = viewHeight * .0018 * reveal;
-    vignette.visible = reveal > 0;
-    vignette.material.uniforms.opacity.value = reveal;
+    vignette.visible = heroIsolation > 0;
+    vignette.material.uniforms.opacity.value = heroIsolation;
     place(frame, heroX, heroY, width + border * 2, height + border * 2, reveal);
     place(photo, heroX, heroY, width, height, Math.min(1, reveal * 1.45));
     if (date) caption(date, .5, heroY + height / (2 * viewHeight) + .044, Math.min(viewWidth * .41, viewHeight * .36), dateOpacity);

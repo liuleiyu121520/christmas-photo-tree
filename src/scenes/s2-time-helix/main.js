@@ -227,6 +227,8 @@ async function run() {
 
     const shrink = smoothstep(time, 26.75, 27.68);
     const reveal = smoothstep(time, 24.77, 25.39) * (1 - shrink);
+    // Clear the crown as the camera rises, ahead of the photograph's own entrance.
+    const heroIsolation = fade(time, 24, 24.45, 27.5, 28.05);
     const charge = smoothstep(time, 24, 24.74);
     const starSize = time < 26.75
       ? smoothstep(time, 7.5, 7.88) * (1 + .70 * charge) * (1 - smoothstep(time, 24.75, 24.97))
@@ -237,8 +239,8 @@ async function run() {
     bloomPass.threshold = lerp(.88, .96, closeup);
     bloomPass.strength = lerp(.47, .30, closeup) + fade(time, 24.20, 24.76, 24.99, 25.38) * .32;
     atmosphere(time);
-    clock.update(time, closeup);
-    calendar.update({ time, progress, closeup, reveal, threshold: bloomPass.threshold, camera });
+    clock.update(time, closeup, heroIsolation);
+    calendar.update({ time, progress, closeup, reveal, heroIsolation, threshold: bloomPass.threshold, camera });
     burst(time - 24.74);
     const index = clamp(Math.floor(progress * 12 + 1e-7), 0, 11);
     const month = calendar.months[index];
@@ -247,7 +249,7 @@ async function run() {
     captions.update({
       titleOpacity: fade(time, .05, .50, 1.30, 1.66),
       greetingOpacity: smoothstep(time, 28.32, 28.95),
-      reveal, dateOpacity: fade(time, 25.36, 25.68, 26.65, 26.96),
+      reveal, heroIsolation, dateOpacity: fade(time, 25.36, 25.68, 26.65, 26.96),
       heroX: lerp(.5, clamp(.5 + projected.x * .5, .12, .88), shrink),
       heroY: lerp(.468, clamp(.5 - projected.y * .5, .11, .86), shrink),
       hud: { previous: calendar.months[Math.max(0, index - 1)].label, current: month.label,

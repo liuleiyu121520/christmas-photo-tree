@@ -134,14 +134,15 @@ export function createCalendar(scene, { photos, textures, curve, seed = 2026, he
   let lastOpacity = 1;
   let wasFlying = false;
 
-  function update({ time, progress, closeup = 0, reveal = 0, threshold = .8, camera }) {
+  function update({ time, progress, closeup = 0, reveal = 0, heroIsolation = 0, threshold = .8, camera }) {
     const writing = clamp((time - 8.5) / 2, 0, 1);
     const lengthIndex = writing * (lengths.length - 1);
     const index = Math.floor(lengthIndex);
     const next = Math.min(index + 1, lengths.length - 1);
     const distance = MathUtils.lerp(lengths[index], lengths[next], lengthIndex - index);
     const drawnSegments = Math.floor(distance / totalLength * segments);
-    ribbon.visible = time >= 8.5;
+    ribbon.visible = time >= 8.5 && heroIsolation < 1;
+    ribbon.material.opacity = .95 * (1 - heroIsolation);
     ribbonGeometry.setDrawRange(0, drawnSegments * radialSegments * 6);
     tip.visible = time >= 8.5 && time < 10.85;
     if (tip.visible) {
@@ -190,7 +191,7 @@ export function createCalendar(scene, { photos, textures, curve, seed = 2026, he
       wasFlying = false;
     }
 
-    const opacity = 1 - reveal;
+    const opacity = 1 - Math.max(reveal, heroIsolation);
     if (opacity !== lastOpacity) {
       cards.setOpacity(opacity);
       lastOpacity = opacity;
