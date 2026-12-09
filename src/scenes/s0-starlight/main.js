@@ -452,7 +452,8 @@ async function run() {
       second = nearby;
       transition = ease((time - 24.3) / .5);
     }
-    interaction?.lock(!orbitEnabled() || manual);
+    const canAdjustView = orbitEnabled();
+    interaction?.lock(!canAdjustView || manual);
     interaction?.update(dt, now, liveTime);
 
     tree.rotation.y = reflections.rotation.y = -.067 * orbit(treeTime(liveTime), landing);
@@ -475,7 +476,7 @@ async function run() {
     shot.ribbonRotation = tree.rotation.y;
     shot.holdTime = manual ? visitTime : time;
     flight(time, landing, spot);
-    const view = orbitEnabled() ? interaction.view : null;
+    const view = canAdjustView ? interaction.view : null;
     cameraPath(liveTime, landing, spot, 0, 1, shot, view, interactive ? viewFrame : null);
     let focus = null, focusDepth = 1;
     if (amount > 0) {
@@ -523,7 +524,20 @@ async function run() {
     telemetry.pitch = MathUtils.radToDeg(Math.asin(MathUtils.clamp(camera.matrixWorld.elements[9], -1, 1)));
     if (params.debug) telemetry.radius = Math.hypot(camera.position.x, camera.position.z);
     const signature = manual ? 0 : ease((time - 23.05) / .4) * (1 - ease((time - 24.12) / .40));
-    overlay.update(time, manual ? amount : 0, liveTime, telemetry, { closeAmount: amount, signature });
+    let framingTarget;
+    if (canAdjustView) {
+      framingTarget = 1;
+      if (view && (view.zoom !== 1 || view.heightOffset !== 0)) {
+        const baseHeight = viewFrame.baseHeight;
+        const aimHeight = MathUtils.clamp(baseHeight + view.heightOffset, minAimHeight, maxAimHeight);
+        const heightFade = 1 - Math.abs(aimHeight - baseHeight) / .6;
+        const zoomFade = (view.zoom - .85) / (1 - .85);
+        framingTarget = MathUtils.clamp(Math.min(heightFade, zoomFade), 0, 1);
+      }
+    }
+    overlay.update(time, manual ? amount : 0, liveTime, telemetry, {
+      closeAmount: amount, signature, framingTarget, frameDelta: dt,
+    });
     if (time >= duration && captureSession) void finishRecording(true);
 
     if (meter) {

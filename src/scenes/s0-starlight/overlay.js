@@ -188,6 +188,7 @@ export function createOverlay(scene, { text = '', name = '', portrait = false } 
     greeting.material.uniforms.image.value.needsUpdate = true;
   });
 
+  let framingOpacity = 1;
   return {
     ready,
     setTerminalEvents: terminal.setEvents,
@@ -196,28 +197,35 @@ export function createOverlay(scene, { text = '', name = '', portrait = false } 
       const departure = (1 - ease((time - 10) / .5)) ** 3;
       const returnFade = ease((time - greetingReturn) / .29);
       const interactiveFade = 1 - ease(interactiveFocus);
+      const framingTarget = shot?.framingTarget;
+      if (framingTarget === undefined) framingOpacity = 1;
+      else if (framingTarget < framingOpacity) {
+        framingOpacity = Math.max(framingTarget, framingOpacity - shot.frameDelta / .5);
+      } else if (framingTarget > framingOpacity) {
+        framingOpacity = Math.min(framingTarget, framingOpacity + shot.frameDelta / .6);
+      }
+      const decorationFade = interactiveFade * framingOpacity;
       const outroLayout = ease((time - 28.55) / .65);
-      const shadeOpacity = .55 * outroLayout * interactiveFade;
+      const shadeOpacity = .55 * outroLayout * decorationFade;
       shade.visible = shadeOpacity > .001;
       shade.material.uniforms.opacity.value = shadeOpacity;
       const codeFade = Math.max(1 - ease((time - 22.5) / .65), ease((time - 28) / .8))
         * interactiveFade * (1 - ease(shot?.closeAmount ?? 0));
       terminal.update(terminalTime, codeFade, telemetry);
       const firstAppearance = entrance * departure;
-      const visible = Math.max(firstAppearance, returnFade) * interactiveFade;
+      const visible = Math.max(firstAppearance, returnFade) * decorationFade;
       greeting.visible = visible > .001;
       greeting.material.uniforms.opacity.value = visible;
       const greetingDrop = cleanName ? (portrait ? .004 : .0075) : .015;
       greeting.material.uniforms.offset.value = -24 / height * (1 - entrance) - 2 * greetingDrop * outroLayout;
       greeting.material.uniforms.scale.value = 1;
       greeting.material.uniforms.blur.value = 5 * (1 - entrance);
-      const signatureAlpha = Math.max(firstAppearance, returnFade) * interactiveFade;
       if (initialName) {
-        initialName.visible = signatureAlpha > .001;
-        initialName.material.uniforms.opacity.value = signatureAlpha;
+        initialName.visible = greeting.visible;
+        initialName.material.uniforms.opacity.value = visible;
         initialName.material.uniforms.offset.value = -24 / height * (1 - entrance);
       }
-      const heroAlpha = (shot?.signature ?? (ease((time - 23) / .6) * (1 - ease((time - 24.3) / .5)))) * interactiveFade;
+      const heroAlpha = (shot?.signature ?? (ease((time - 23) / .6) * (1 - ease((time - 24.3) / .5)))) * decorationFade;
       closeName.visible = heroAlpha > .001;
       closeName.material.uniforms.opacity.value = heroAlpha;
     },
