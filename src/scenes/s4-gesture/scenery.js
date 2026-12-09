@@ -77,21 +77,24 @@ export function createScenery(scene, camera, field, seed) {
   const lights = new Points(lightGeometry, lightsMaterial);
   scene.add(lights);
 
-  return (time, spread, pulse, resolution) => {
+  return (time, spread, pulse, resolution, heart) => {
     sky.update(time);
     aurora.update(time);
     aurora.material.uniforms.intensity.value = .83 + spread * .64 + pulse * .34;
     snow.update(time);
     lake.update(time);
-    star.visible = spread < .15;
-    star.scale.setScalar(Math.max(.001, 1 - spread / .15));
+    const hidden = Math.max(spread, heart);
+    star.visible = hidden < .15;
+    star.position.set(0, 4.09, 0).applyMatrix4(field.mesh.matrixWorld);
+    star.scale.setScalar(field.mesh.scale.x * Math.max(.001, 1 - hidden / .15));
     star.quaternion.copy(camera.quaternion);
     cross.rotation.z = .18 + time * .19;
-    lights.rotation.y = field.mesh.rotation.y;
-    lights.visible = spread < .42;
+    lights.quaternion.copy(field.mesh.quaternion);
+    lights.scale.copy(field.mesh.scale);
+    lights.visible = hidden < .42;
     lightsMaterial.uniforms.time.value = time;
     lightsMaterial.uniforms.pixelScale.value = Math.max(.65, resolution / 900);
-    lightsMaterial.uniforms.glow.value = (1 - Math.min(1, spread / .42)) * .88;
+    lightsMaterial.uniforms.glow.value = (1 - Math.min(1, hidden / .42)) * .88;
     rings.forEach((ring, i) => {
       const loop = (time * .38 + i / rings.length) % 1;
       ring.scale.setScalar(.8 + loop * 5.7);

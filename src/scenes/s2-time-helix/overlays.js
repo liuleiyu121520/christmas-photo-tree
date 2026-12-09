@@ -2,7 +2,7 @@ import {
   CanvasTexture, Color, MathUtils, Mesh, PlaneGeometry, ShaderMaterial, Sprite, SpriteMaterial, SRGBColorSpace,
 } from 'three';
 
-function makeText(text, { width = 1024, height = 192, font, color = '#e6efff', align = 'center' }) {
+function makeText(text, { width = 1024, height = 192, font, color = '#edd5a7', align = 'center' }) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -12,31 +12,15 @@ function makeText(text, { width = 1024, height = 192, font, color = '#e6efff', a
   ctx.textBaseline = 'middle';
   const x = align === 'left' ? 18 : width / 2;
   ctx.lineWidth = Math.max(3, height * .018);
-  ctx.strokeStyle = '#070c1ec9';
-  ctx.shadowColor = '#070c1e';
+  ctx.strokeStyle = '#180d07a8';
+  ctx.shadowColor = '#180e08';
   ctx.shadowBlur = height * .075;
   ctx.strokeText(text, x, height / 2, width - 36);
   ctx.fillStyle = color;
   ctx.fillText(text, x, height / 2, width - 36);
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
-  const metrics = ctx.measureText(text);
-  const padding = ctx.lineWidth / 2 + ctx.shadowBlur;
-  texture.userData.inkBounds = {
-    top: Math.max(0, .5 - ((metrics.actualBoundingBoxAscent || height * .3) + padding) / height),
-    bottom: Math.min(1, .5 + ((metrics.actualBoundingBoxDescent || height * .3) + padding) / height),
-  };
   return texture;
-}
-
-export function makeMonthMarker(text) {
-  const map = makeText(text, { width: 256, height: 96, font: '500 52px "PingFang SC", sans-serif' });
-  const marker = new Sprite(new SpriteMaterial({
-    map, color: new Color('#deecff').multiplyScalar(1.16), depthWrite: false,
-  }));
-  marker.scale.set(.62, .62 * 96 / 256, 1);
-  marker.renderOrder = 2;
-  return marker;
 }
 
 export function createOverlays(camera, { title, name, heroTexture, heroAspect, heroDate }) {
@@ -55,19 +39,19 @@ export function createOverlays(camera, { title, name, heroTexture, heroAspect, h
   }
 
   const intro = makeCaption(title, {
-    font: '500 103px "Songti SC", "Noto Serif SC", Georgia, serif', color: '#f3f6ff',
+    font: '300 103px "Songti SC", "Noto Serif SC", Georgia, serif', color: '#f3d9a4',
   });
   const greeting = makeCaption('Merry Christmas', {
     height: 258, font: '175px "Great Vibes", cursive', color: '#f7dfa8',
   });
   const dedication = name ? makeCaption(`To ${name}`, {
-    height: 128, font: '500 68px "PingFang SC", sans-serif', color: '#deecff',
+    height: 128, font: '500 68px "PingFang SC", sans-serif', color: '#f3d9a4',
   }) : null;
   const date = heroDate ? makeCaption(heroDate, {
     width: 700, height: 132, font: '300 76px "PingFang SC", sans-serif',
   }) : null;
   const frame = makeLayer(null, 20);
-  frame.material.color.set('#a7bedb');
+  frame.material.color.set('#f6ecd8');
   const photo = makeLayer(heroTexture, 21);
 
   const vignette = new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({
@@ -105,8 +89,21 @@ export function createOverlays(camera, { title, name, heroTexture, heroAspect, h
   }
 
   const monthOptions = {
-    width: 520, height: 146, font: '300 89px "Avenir Next", "PingFang SC", sans-serif', align: 'left',
+    width: 520, height: 146, font: '500 89px "Avenir Next", "PingFang SC", sans-serif', align: 'left',
   };
+  // Give the month a local shadow even when a pale calendar page crosses the corner.
+  const shadowCanvas = document.createElement('canvas');
+  shadowCanvas.width = 256;
+  shadowCanvas.height = 96;
+  const shadowContext = shadowCanvas.getContext('2d');
+  shadowContext.scale(2.67, 1);
+  const gradient = shadowContext.createRadialGradient(36, 48, 0, 36, 48, 58);
+  gradient.addColorStop(0, 'rgba(17,10,10,.93)');
+  gradient.addColorStop(.60, 'rgba(17,10,10,.83)');
+  gradient.addColorStop(1, 'rgba(17,10,10,0)');
+  shadowContext.fillStyle = gradient;
+  shadowContext.fillRect(0, 0, 96, 96);
+  const monthShadow = makeLayer(new CanvasTexture(shadowCanvas), 21);
   const months = [makeLayer(null), makeLayer(null)];
   const monthTextures = new Map();
   function month(sprite, label, width, y, opacity) {
@@ -123,23 +120,11 @@ export function createOverlays(camera, { title, name, heroTexture, heroAspect, h
     caption(sprite, .064, y, width, opacity, true);
   }
 
-  return function update({ titleOpacity, greetingOpacity, reveal, dateOpacity, heroX, heroY, starY = .18, hud }) {
+  let heroBounds;
+  function update({ titleOpacity, greetingOpacity, reveal, dateOpacity, heroX, heroY, hud }) {
     viewHeight = 4 * Math.tan(MathUtils.degToRad(camera.fov / 2));
     viewWidth = viewHeight * camera.aspect;
-    const { width: titlePixels, height: titlePixelHeight } = intro.material.map.image;
-    const titleBounds = intro.material.map.userData.inkBounds;
-    const availableHeight = Math.max(.02, starY - .035 - .014);
-    const titleWidth = Math.min(
-      viewWidth * .93,
-      viewHeight * .85,
-      viewHeight * availableHeight / (titleBounds.bottom - titleBounds.top) * titlePixels / titlePixelHeight,
-    );
-    const titleHeight = titleWidth / viewHeight * titlePixelHeight / titlePixels;
-    const titleY = Math.max(
-      .014 + titleHeight * (.5 - titleBounds.top),
-      Math.min(.18, starY - .035 - titleHeight * (titleBounds.bottom - .5)),
-    );
-    caption(intro, .5, titleY, titleWidth, titleOpacity);
+    caption(intro, .5, .17, Math.min(viewWidth * .82, viewHeight * .72), titleOpacity);
 
     const landscape = camera.aspect > 1;
     const greetingY = landscape ? .865 : .848;
@@ -147,16 +132,25 @@ export function createOverlays(camera, { title, name, heroTexture, heroAspect, h
     if (dedication) caption(dedication, .5, greetingY + .057, Math.min(viewWidth * .84, viewHeight * .42), greetingOpacity);
 
     const hudWidth = Math.min(viewWidth * .46, viewHeight * .37);
+    place(monthShadow, .064 + hudWidth / viewWidth * .44, .097, hudWidth * 1.28, hudWidth * .38, hud.opacity);
     month(months[0], hud.previous, hudWidth, .097 - hud.roll * .053, hud.opacity * (1 - hud.roll));
     month(months[1], hud.current, hudWidth, .097 + (1 - hud.roll) * .053, hud.opacity * hud.roll);
 
     const width = Math.min(viewWidth * .83, viewHeight * .74 * heroAspect) * reveal;
     const height = width / heroAspect;
+    heroBounds = reveal > .05 ? {
+      x: heroX, y: heroY, halfWidth: width / (2 * viewWidth), halfHeight: height / (2 * viewHeight),
+    } : null;
     const border = viewHeight * .0018 * reveal;
     vignette.visible = reveal > 0;
     vignette.material.uniforms.opacity.value = reveal;
     place(frame, heroX, heroY, width + border * 2, height + border * 2, reveal);
     place(photo, heroX, heroY, width, height, Math.min(1, reveal * 1.45));
     if (date) caption(date, .5, heroY + height / (2 * viewHeight) + .044, Math.min(viewWidth * .41, viewHeight * .36), dateOpacity);
-  };
+  }
+
+  return { update, hitsHero(x, y) {
+    return heroBounds && Math.abs(x - heroBounds.x) <= heroBounds.halfWidth
+      && Math.abs(y - heroBounds.y) <= heroBounds.halfHeight;
+  } };
 }

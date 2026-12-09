@@ -4,14 +4,18 @@ import { loadPhotos } from '../../engine/loadPhotos.js';
 import { assetUrl, readParams } from '../../engine/params.js';
 import { PhotoField } from '../../engine/PhotoField.js';
 import { startRecording, stopRecording } from '../../engine/recorder.js';
-import { createEmbed } from '../../engine/embed.js';
+import { createEmbed, isEmbedded } from '../../engine/embed.js';
 import { createStage } from '../../engine/stage.js';
 import { createSceneTimeline } from '../../engine/timeline.js';
 import { createUI } from '../../engine/ui.js';
 import { createGestureControls } from './controls.js';
 import { createTreeDust } from './dust.js';
-import { assemble, count, createMotion, duration, explode, gripTime, photoEase, recordFrame, releaseTime } from './motion.js';
-import { createGreeting, createSimulatedHand, screenSprite } from './overlays.js';
+import { count, createMotion, duration } from './motion.js';
+import { createDirector } from './director.js';
+import { createHands, demoHands } from './hands.js';
+import { createMagic } from './magic.js';
+import { playSpell } from './sounds.js';
+import { createGreeting, screenSprite } from './overlays.js';
 import { createScenery } from './scenery.js';
 import './style.css';
 
@@ -23,6 +27,7 @@ async function run() {
   const { camera, renderer, scene, viewport, bloomPass } = stage;
   const canvas = renderer.domElement;
   viewport.classList.add('gesture');
+  viewport.classList.toggle('gesture-embedded', isEmbedded());
   canvas.setAttribute('aria-label', '手势召唤照片圣诞树');
   const message = document.createElement('p');
   message.className = 'stage-message';
@@ -41,10 +46,12 @@ async function run() {
   const scenery = createScenery(scene, camera, field, params.seed);
   const dust = createTreeDust(scene, count, params.seed);
   const greeting = createGreeting(camera, params);
-  const fakeHand = createSimulatedHand(camera, viewport);
-  const frame = screenSprite(camera, 48);
+  const stars = createHands(scene, camera);
+  const magic = createMagic({ scene, camera, field, photos, textures, manifest, seed: params.seed });
+  magic.snapshot(null, -1);
+  const frame = screenSprite(camera, 22);
   frame.material.color.set('#b2d7ed');
-  const enlarged = screenSprite(camera, 49);
+  const enlarged = screenSprite(camera, 23);
   enlarged.material.color.setScalar(.86);
   const atlasTile = document.createElement('canvas');
   atlasTile.width = atlasTile.height = manifest.cell;
@@ -54,9 +61,9 @@ async function run() {
   const world = new Vector3();
   const estimate = new Vector3();
 
-  function positionCamera(spread) {
+  function positionCamera(spread, scale = 1) {
     const distance = camera.aspect < 1 ? mix(19.6, 16.4, spread) : mix(19.6, 18.6, spread);
-    camera.position.set(0, mix(1.62, .42, spread), distance);
+    camera.position.set(0, mix(1.62, .42, spread), distance + 4.6 * Math.max(0, scale - 1));
     camera.lookAt(0, mix(.32, 0, spread), 0);
     camera.updateMatrixWorld();
   }
@@ -83,54 +90,80 @@ async function run() {
   }
 
   positionCamera(0);
-  const scriptIndex = closest(.5, .47, motion.tree) ?? 0;
-  const recordSelected = { index: scriptIndex, texture: null };
-  let scriptLoad;
-  function prepareScriptPhoto() {
-    scriptLoad ??= loadMedium(scriptIndex).then(texture => { recordSelected.texture = texture; });
-    return scriptLoad;
+  const tip = demoHands('pinch', 0, 9, camera.aspect)[0][8];
+  const scriptIndex = closest(tip.x, tip.y, motion.tree) ?? 0;
+  const recordSelected = { index: scriptIndex, texture: await loadMedium(scriptIndex) };
+  let selection = null;
+  function selectTexture(index) {
+    if (selection?.index !== index) {
+      selection?.texture?.dispose();
+      const current = { index, texture: null };
+      selection = current;
+      loadMedium(index).then(texture => {
+        if (selection === current) current.texture = texture;
+        else texture?.dispose();
+      });
+    }
+    return selection;
   }
-
-  let elapsed = 0, yaw = 0, yawTarget = 0, spread = 0, selection = null;
-  let transition;
-  let tileIndex = null, lastIndex = null, lastDim = 1;
-  let lastDrift = -1;
-  let capturing = false, capturePending = false, player;
-  const scriptedPage = params.record || params.t !== null;
-  if (scriptedPage) await prepareScriptPhoto();
-
-  function setLayout(target) {
-    const next = Number(target === 'scatter');
-    if ((transition?.next ?? spread) === next) return;
-    transition = { from: Float32Array.from(motion.positions), spread, next, at: elapsed };
-  }
-
-  function release() {
-    if (!selection || selection.releaseStarted !== undefined) return;
-    selection.releaseStarted = elapsed;
-    selection.releaseFrom = photoEase(Math.min(1, (elapsed - selection.at) / gripTime));
-  }
-
-  function selectAt({ x, y }, nearest) {
-    if (selection && selection.releaseStarted === undefined) return;
+  function hit({ x, y }) {
     const rect = canvas.getBoundingClientRect();
-    const index = nearest ? closest(x, y, field.positions)
-      : field.raycast(rect.left + x * rect.width, rect.top + y * rect.height, camera, canvas);
-    if (index === null) return;
-    selection?.texture?.dispose();
-    const current = { index, at: elapsed, texture: null };
-    selection = current;
-    loadMedium(index).then(texture => {
-      if (selection === current) current.texture = texture;
-      else texture?.dispose();
-    });
+    return field.raycast(rect.left + x * rect.width, rect.top + y * rect.height, camera, canvas);
   }
+  const now = () => performance.now() / 1000;
+  const director = createDirector({
+    aspect: () => camera.aspect, origin: now(),
+    pick: (point, exact) => exact ? hit(point) : closest(point.x, point.y, field.positions),
+    takePhoto: serial => magic.snapshot(controls?.video, serial),
+  });
 
+  let tileIndex = null, lastIndex = null, lastDim = 1;
+  let capturing = false, capturePending = false, player, musicRequest;
+  let monitor = null, shellSound = false;
+  // The recorder gets the full mix even when the shell's speaker is muted.
+  function routeAudioForCapture() {
+    if (!isEmbedded()) return;
+    monitor = player.context.createGain();
+    monitor.gain.value = Number(shellSound);
+    player.audioNode.disconnect(player.context.destination);
+    player.audioNode.connect(monitor).connect(player.context.destination);
+    player.setVolume(.65);
+  }
+  function finishCaptureAudio() {
+    player?.pause();
+    if (monitor) {
+      player.audioNode.disconnect(monitor);
+      monitor.disconnect();
+      monitor = null;
+      player.setVolume(shellSound ? .65 : 0);
+      player.audioNode.connect(player.context.destination);
+    }
+    if (shellSound || musicRequest) void player?.play(director.sample(now()).time).catch(() => {});
+  }
+  const scriptedPage = params.record || params.t !== null;
   const timeline = createSceneTimeline({ duration });
+  function unlock() {
+    if (isEmbedded()) return;
+    musicRequest ??= loadMusic().then(async loaded => {
+      player = loaded;
+      await player.play();
+    }).catch(() => { musicRequest = null; });
+  }
+  if (params.record && params.t === null) {
+    const startMusic = () => {
+      musicRequest ??= loadMusic().then(async loaded => {
+        player = loaded;
+        await player.play(timeline.time());
+      }).catch(() => { musicRequest = null; });
+    };
+    window.addEventListener('pointerdown', startMusic, { once: true });
+    window.addEventListener('keydown', startMusic, { once: true });
+  }
   const controls = scriptedPage ? null : createGestureControls({
-    stage, onLayout: setLayout,
-    onRotate: x => { yawTarget = (Math.max(0, Math.min(1, x)) * 2 - 1) * Math.PI / 3; },
-    onGrab: selectAt, onRelease: release,
+    stage, unlock,
+    onAction: (id, point, phase, value) => director.action(id, point, phase, value, now()),
+    onPointer: point => director.rotate(point.x, now()), onCamera: director.camera,
+    isPhoto: p => hit(p) !== null,
   });
   const ui = createUI({
     stage, count, params,
@@ -140,21 +173,20 @@ async function run() {
       ui.recordButton.disabled = true;
       let started = false;
       try {
-        await prepareScriptPhoto();
         player ??= await loadMusic();
         await player.context.resume();
+        routeAudioForCapture();
         startRecording({ canvas, audioNode: player.audioNode });
         started = true;
         await player.play(0);
+        previousCue = null;
         capturing = true;
-        selection?.texture?.dispose();
-        selection = null;
         controls?.setCapturing(true);
         viewport.classList.add('is-capturing');
         timeline.restart();
       } catch (error) {
-        player?.pause();
         if (started) await stopRecording().catch(() => {});
+        finishCaptureAudio();
         ui.recordButton.disabled = false;
         throw error;
       } finally {
@@ -163,17 +195,18 @@ async function run() {
     },
   });
   timeline.eventCallback('onComplete', () => {
+    if (params.record || capturing) player?.pause();
     if (!capturing) return;
-    player?.pause();
     stopRecording().catch(error => { ui.status.textContent = error.message; }).finally(() => {
       capturing = false;
+      finishCaptureAudio();
       controls?.setCapturing(false);
       viewport.classList.remove('is-capturing');
       ui.recordButton.disabled = false;
     });
   });
 
-  function displayGrab(selected, progress) {
+  function displayGrab(selected, progress, focus) {
     const index = progress > 0 ? selected?.index ?? null : null;
     const dim = 1 - progress * .6;
     if (index !== lastIndex) {
@@ -214,81 +247,85 @@ async function run() {
     const goalWidth = Math.min(.6, .74 * aspect / camera.aspect);
     const width = mix(baseHeight / camera.aspect, goalWidth, progress);
     const height = mix(baseHeight, goalWidth * camera.aspect / aspect, progress);
-    const x = mix((world.x + 1) / 2, .5, progress);
-    const y = mix((1 - world.y) / 2, .5, progress);
+    const x = mix((world.x + 1) / 2, Math.max(width/2, Math.min(1-width/2, focus.x)), progress);
+    const y = mix((1 - world.y) / 2, Math.max(height/2, Math.min(1-height/2, focus.y)), progress);
     const edge = .004 * progress;
     frame.place(x, y, width + edge / camera.aspect, height + edge, progress * .9);
     enlarged.place(x, y, width, height);
   }
 
   message.remove();
-  stage.onFrame(dt => {
+  let previousCue, dynamicLastFrame = true, previousSpread = -1;
+  let lastScale, lastRoll, lastYaw;
+  stage.onFrame((dt, clock) => {
     const scripted = scriptedPage || capturing;
-    const time = scripted ? timeline.time() : (elapsed += dt);
-    const shot = scripted ? recordFrame(time) : null;
-    let pulse = 0, currentYaw, currentSpread, grabbed = null, grip = 0;
-    if (shot) {
-      currentYaw = shot.yaw;
-      currentSpread = shot.spread;
-      pulse = shot.pulse;
-      grip = shot.grip;
-      grabbed = recordSelected;
-      if (shot.gathering) motion.between(motion.drifting(time), motion.tree, shot.progress, true);
-      else if (shot.spread === 1) motion.positions.set(motion.drifting(time));
-      else if (shot.spread > 0) motion.between(motion.tree, motion.drifting(time), shot.progress, false);
-      else motion.positions.set(motion.tree);
-    } else {
-      yaw += (yawTarget - yaw) * .1;
-      currentYaw = yaw;
-      if (transition) {
-        const age = time - transition.at;
-        const out = transition.next === 1;
-        const length = out ? 1.2 : 2;
-        const fraction = Math.min(1, age / length);
-        const progress = out ? explode(fraction) : assemble(fraction);
-        spread = mix(transition.spread, transition.next, progress);
-        motion.between(transition.from, out ? motion.drifting(time) : motion.tree, progress, !out);
-        if (out && age < .75) pulse = Math.sin(Math.PI * age / .75);
-        if (fraction === 1) transition = null;
-      } else {
-        motion.positions.set(spread === 1 ? motion.drifting(time) : motion.tree);
-      }
-      currentSpread = spread;
-      if (selection) {
-        grabbed = selection;
-        grip = selection.releaseStarted === undefined
-          ? photoEase(Math.min(1, (time - selection.at) / gripTime))
-          : selection.releaseFrom * (1 - photoEase(Math.min(1, (time - selection.releaseStarted) / releaseTime)));
-        if (selection.releaseStarted !== undefined && grip === 0) {
-          selection.texture?.dispose();
-          selection = null;
-        }
-      }
-    }
-
-    positionCamera(currentSpread);
-    field.mesh.rotation.y = currentYaw * (1 - currentSpread);
+    const state = scripted ? director.show(timeline.time()) : director.sample(clock);
+    const { time, spread, heart, grip, wand, scale, roll, yaw } = state;
+    positionCamera(spread, scale);
+    field.mesh.rotation.set(0, yaw, roll, 'ZYX');
+    field.mesh.scale.setScalar(scale);
     field.mesh.updateWorldMatrix(true, false);
-    const moved = currentSpread > 0 || lastDrift !== currentSpread;
-    if (moved) {
+
+    const dynamic = spread > 0 || heart > 0 || wand.length > 0;
+    const moved = dynamic || dynamicLastFrame;
+    dynamicLastFrame = dynamic;
+    if (moved) motion.layout(state);
+    magic.update({ ...state, positions: motion.positions, resolution: canvas.height });
+    // Refresh billboards even for the last subpixel of a slow turn. The field's
+    // rotation tolerance would otherwise preserve the preceding frame at a pause.
+    if (moved || scale !== lastScale || roll !== lastRoll || yaw !== lastYaw) {
       field.setPositions(motion.positions);
-      for (let i = 0; i < count; i++) {
-        field.setRotation(i, currentSpread * .36 * Math.sin(motion.phase[i] + time * .67));
-      }
-      lastDrift = currentSpread;
     }
-    displayGrab(grabbed, grip);
+    lastScale = scale;
+    lastRoll = roll;
+    lastYaw = yaw;
+    if (spread > 0 || spread !== previousSpread) {
+      for (let i = 0; i < count; i++) field.setRotation(i, spread * .36 * Math.sin(motion.phase[i] + time * .67));
+    }
+    previousSpread = spread;
+    const selected = state.selected === 'script' ? recordSelected
+      : grip > 0 && state.selected != null ? selectTexture(state.selected) : null;
+    displayGrab(selected, grip, state.focus);
     field.update(dt, camera);
-    scenery(time, currentSpread, pulse, canvas.height);
-    dust.update({
-      positions: motion.positions, moved, yaw: field.mesh.rotation.y, time,
-      spread: currentSpread, grip, resolution: canvas.height,
-    });
-    bloomPass.strength = .72 + currentSpread * .38 + pulse * .77;
-    fakeHand(time, scripted, currentYaw);
-    greeting(scripted ? time : 0);
+    scenery(time, spread, state.pulse, canvas.height, heart);
+    dust.update({ positions: motion.positions, moved, transform: field.mesh, time, spread, grip, resolution: canvas.height });
+    bloomPass.strength = .66 + spread * .25 + state.pulse * .45;
+    stars.update(state.hands, state.id, state.age, time, state.past, state.handOpacity);
+    greeting(state.greeting);
+    controls?.update(state.id, state.age);
+
+    if (state.cue !== previousCue && state.id && params.t === null && state.age < .8) {
+      const id = state.id;
+      if (player?.context.state === 'running') playSpell(player.context, player.audioNode, id);
+      else if (musicRequest) void musicRequest.then(() => {
+        if (player?.context.state === 'running') playSpell(player.context, player.audioNode, id);
+      });
+    }
+    previousCue = state.cue;
   });
-  createEmbed({ stage, timeline });
+  createEmbed({ stage, timeline,
+    onSound(on, loaded) {
+      player = loaded;
+      shellSound = on;
+      if (monitor) {
+        monitor.gain.value = Number(on);
+        player.setVolume(.65);
+        return;
+      }
+      return on ? player.play(director.sample(now()).time) : player.pause();
+    },
+    onDissolve() { controls?.dispose(); },
+  });
+  window.addEventListener('pagehide', () => {
+    controls?.dispose();
+    stars.dispose();
+    magic.dispose();
+    selection?.texture?.dispose();
+    selection = null;
+    recordSelected.texture?.dispose();
+    fallback.dispose();
+    player?.pause();
+  }, { once: true });
   stage.start();
 }
 

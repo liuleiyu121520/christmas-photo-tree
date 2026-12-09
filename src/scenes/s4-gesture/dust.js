@@ -57,12 +57,15 @@ export function createTreeDust(scene, count, seed) {
     `,
   });
   const object = new Points(geometry, material);
+  // The moving point cloud has no stable depth-sort center. Render it after
+  // the photo field even when the first frame is a seek into a transition.
+  object.renderOrder = 3;
   object.frustumCulled = false;
   scene.add(object);
 
   let initialized = false;
   return {
-    update({ positions: photos, moved, yaw, time, spread, grip, resolution }) {
+    update({ positions: photos, moved, transform, time, spread, grip, resolution }) {
       const wasVisible = object.visible;
       const fade = (1 - spread) * (1 - grip);
       object.visible = fade > 0;
@@ -79,7 +82,8 @@ export function createTreeDust(scene, count, seed) {
         positions.needsUpdate = true;
         initialized = true;
       }
-      object.rotation.y = yaw;
+      object.quaternion.copy(transform.quaternion);
+      object.scale.copy(transform.scale);
       material.uniforms.time.value = time;
       material.uniforms.fade.value = fade;
       material.uniforms.resolution.value = resolution;

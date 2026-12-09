@@ -1,14 +1,12 @@
-import { readdirSync, existsSync } from 'node:fs';
-import { basename, dirname, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
+import { scenes } from './src/shell/scenes.js';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
-const scenes = readdirSync(resolve(root, 'scenes'), { withFileTypes: true })
-  .filter(entry => entry.isDirectory())
-  .map(entry => resolve(root, 'scenes', entry.name, 'index.html'))
-  .filter(existsSync);
-const entries = Object.fromEntries(scenes.map(entry => [basename(dirname(entry)), entry]));
+const entries = Object.fromEntries(
+  scenes.map(({ path }) => [path, resolve(root, 'scenes', path, 'index.html')]),
+);
 
 export default defineConfig({
   base: './',

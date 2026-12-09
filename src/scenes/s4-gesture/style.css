@@ -3,75 +3,83 @@
 .gesture.is-capturing :is(.stage-controls, .stage-debug, .stage-status) { visibility: hidden; }
 .gesture .stage-status { z-index: 6; bottom: 10rem; }
 .gesture > canvas { touch-action: none; }
+
 .gesture-interface {
   position: absolute;
   inset: 0;
   z-index: 4;
   pointer-events: none;
+  color: #e8f8ff;
 }
 .gesture-interface-hidden { visibility: hidden; }
-.gesture-interface [hidden] { display: none; }
-.gesture-welcome {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  display: grid;
-  justify-items: center;
-  width: min(82%, 25rem);
-  padding: 1.4rem 1rem;
-  border: 1px solid #afdaef50;
-  border-radius: .9rem;
-  background: #07101cde;
-  box-shadow: 0 1rem 3rem #0008;
-  transform: translate(-50%, -50%);
-  box-sizing: border-box;
-  text-align: center;
-  pointer-events: auto;
-}
-.gesture-welcome button, .gesture-list button {
-  color: #edf8ff;
+.gesture-interface [hidden] { display: none !important; }
+.gesture-interface button {
   font: inherit;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
-.gesture-start {
-  padding: .85rem 1rem;
-  border: 1px solid #c2efffd6;
-  border-radius: .5rem;
-  background: #29627e;
-  font-size: clamp(.82rem, 3.5cqw, 1rem) !important;
-  line-height: 1.4;
+.gesture-interface button:focus-visible {
+  outline: 2px solid #c1efff;
+  outline-offset: 2px;
 }
-.gesture-start:hover { background: #367d9b; }
-.gesture-start:disabled { cursor: wait; opacity: .7; }
-.gesture-welcome p {
-  margin: .75rem 0 .7rem;
-  color: #b7cadb;
-  font-size: .72rem;
-  line-height: 1.5;
+.gesture-camera {
+  position: absolute;
+  top: max(3.45rem, calc(env(safe-area-inset-top) + 2.7rem));
+  right: max(.8rem, env(safe-area-inset-right));
+  display: grid;
+  justify-items: end;
+  text-align: right;
 }
-.gesture-skip {
-  padding: .25rem .4rem;
-  border: 0;
-  background: transparent;
-  color: #c1dfed !important;
-  font-size: .75rem !important;
-  text-decoration: underline;
-  text-underline-offset: .2rem;
+.gesture-camera-start,
+.gesture-preview-show {
+  border: 1px solid #b8ebf96b;
+  border-radius: 2rem;
+  background: #0a1d2db8;
+  color: #e7faff;
+  box-shadow: inset 0 1px 0 #ffffff1a, 0 4px 22px #0004;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  pointer-events: auto;
+}
+.gesture-camera-start {
+  padding: .55rem .9rem;
+  font-size: .78rem !important;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.gesture-camera-start:hover,
+.gesture-preview-show:hover { background: #21516bd9; }
+.gesture-camera-start:disabled { cursor: wait; opacity: .7; }
+.gesture-camera-note,
+.gesture-camera-message {
+  margin: .35rem .2rem 0;
+  font-size: .61rem;
+  line-height: 1.35;
+  text-shadow: 0 1px 5px #000d;
+}
+.gesture-camera-note { color: #bbd3dd; }
+.gesture-camera-message { color: #ffe1a4; }
+.gesture-preview-show {
+  margin-top: .4rem;
+  padding: .3rem .65rem;
+  font-size: .65rem !important;
 }
 .gesture-preview {
   position: absolute;
-  right: .8rem;
-  bottom: .8rem;
-  width: min(180px, 43cqw);
+  right: max(.8rem, env(safe-area-inset-right));
+  bottom: max(.8rem, env(safe-area-inset-bottom));
+  width: min(120px, 34cqw);
   aspect-ratio: 3 / 2;
   overflow: hidden;
-  border: 1px solid #9edcfb80;
-  border-radius: .7rem;
-  background: #071725dd;
+  padding: 0;
+  border: 1px solid #a5e7ff8c;
+  border-radius: .65rem;
+  background: #071725e8;
   box-shadow: 0 .35rem 1.4rem #0008;
-  opacity: .85;
+  pointer-events: auto;
 }
-.gesture-preview video, .gesture-preview canvas {
+.gesture-preview video,
+.gesture-preview canvas {
   position: absolute;
   inset: 0;
   display: block;
@@ -79,49 +87,114 @@
   height: 100%;
 }
 .gesture-preview video { object-fit: cover; transform: scaleX(-1); }
+.gesture-preview span {
+  position: absolute;
+  right: .22rem;
+  bottom: .2rem;
+  padding: .12rem .28rem;
+  border-radius: .25rem;
+  background: #061523a8;
+  color: #e8faff;
+  font-size: .55rem;
+  line-height: 1.3;
+}
+.gesture-toast {
+  position: absolute;
+  top: max(7rem, calc(env(safe-area-inset-top) + 6.2rem));
+  left: 50%;
+  color: #f4fdff;
+  font-size: clamp(.95rem, 2.3cqw, 1.3rem);
+  font-weight: 600;
+  letter-spacing: .08em;
+  white-space: nowrap;
+  text-shadow: 0 0 12px #a6eaff, 0 2px 10px #061421;
+  opacity: 0;
+}
 .gesture-instructions {
   position: absolute;
-  bottom: .8rem;
-  left: .8rem;
-  max-width: min(13rem, 52cqw);
-  color: #e4f4ff;
+  left: max(.8rem, env(safe-area-inset-left));
+  bottom: max(.8rem, env(safe-area-inset-bottom));
 }
-.gesture-list { display: flex; gap: .3rem; }
-.gesture-list button {
+.gesture-list {
   display: grid;
-  justify-items: center;
-  width: 2.8rem;
-  padding: .25rem .2rem .3rem;
-  border: 1px solid #91c4df55;
-  border-radius: .5rem;
-  background: #081522c7;
-  color: #a8c6d5;
-  font-size: .58rem;
-  line-height: 1;
-  pointer-events: auto;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .25rem;
+  width: min(21rem, calc(100cqw - 1.6rem));
 }
+.gesture-interface.has-preview .gesture-list { width: min(21rem, calc(100cqw - 9.2rem)); }
+.gesture-list button {
+  display: flex;
+  align-items: center;
+  gap: .2rem;
+  min-width: 0;
+  min-height: 2.65rem;
+  padding: .23rem .28rem;
+  border: 1px solid #b1dcf238;
+  border-radius: .55rem;
+  background: #081a29b8;
+  color: #b5d4e0;
+  text-align: left;
+  box-shadow: inset 0 1px 0 #fff0, 0 4px 18px #0003;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  pointer-events: auto;
+  transition: border-color .18s, color .18s, background .18s, box-shadow .18s;
+}
+.gesture-list button:hover,
 .gesture-list button.active {
-  border-color: #c7f2ff;
-  background: #22577acb;
-  color: #effcff;
-  box-shadow: 0 0 1rem #72c8f242;
+  border-color: #bdefffcc;
+  background: #225b78c9;
+  color: #f3fcff;
+  box-shadow: inset 0 1px 0 #ffffff1a, 0 0 1rem #74d3fa38;
 }
 .gesture-list svg {
-  width: 1.45rem;
-  height: 1.6rem;
-  margin-bottom: .1rem;
+  flex: 0 0 auto;
+  width: 1.28rem;
+  height: 1.45rem;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.35;
+  stroke-width: 1.25;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.gesture-fallback-title { margin: 0 0 .4rem; font-size: .76rem; font-weight: 600; text-shadow: 0 1px 6px #000; }
-.gesture-fallback-help { margin: .38rem 0 0; color: #c7dce9; font-size: .65rem; line-height: 1.5; text-shadow: 0 1px 5px #000; }
+.gesture-list span { display: grid; min-width: 0; gap: .12rem; }
+.gesture-list strong {
+  overflow: hidden;
+  font-size: .65rem;
+  font-weight: 550;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.gesture-list small {
+  overflow: hidden;
+  color: #b0c9d3;
+  font-size: .54rem;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+/* The parent shell occupies the top center in portrait. Keep both sets of
+   scene buttons in the next row so taps reach the intended iframe control. */
+@container (max-width: 620px) {
+  .gesture-embedded .stage-controls, .gesture-embedded .gesture-camera {
+    top: max(4.25rem, calc(env(safe-area-inset-top) + 3.7rem));
+  }
+  .gesture-embedded .stage-controls { left: .8rem; right: auto; }
+  .gesture-embedded .gesture-toast { top: 8.1rem; }
+}
+@container (max-width: 450px) {
+  .gesture-list { width: min(18rem, calc(100cqw - 1.6rem)); }
+  .gesture-interface.has-preview .gesture-list { width: calc(100cqw - 9.2rem); }
+  .gesture-list button { flex-direction: column; justify-content: center; gap: .08rem; min-height: 3.2rem; text-align: center; }
+  .gesture-list span { justify-items: center; }
+  .gesture-list svg { width: 1.15rem; height: 1.25rem; }
+  .gesture-list strong { font-size: .57rem; }
+  .gesture-list small { font-size: .48rem; }
+}
 @media (max-height: 500px) {
-  .gesture-welcome { padding: .65rem 1rem; }
-  .gesture-welcome p { margin: .4rem 0; }
-  .gesture-preview { width: min(150px, 30cqw); }
-  .gesture-instructions { bottom: .45rem; }
-  .gesture-fallback-help { margin-top: .2rem; }
+  .gesture-camera { top: 3.05rem; }
+  .gesture-toast { top: 5.3rem; }
+  .gesture-list button { min-height: 2.3rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gesture-list button { transition: none; }
 }

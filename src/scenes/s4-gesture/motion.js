@@ -3,7 +3,7 @@ import { cone, sphereScatter } from '../../engine/layouts.js';
 import { rng } from '../../engine/random.js';
 
 export const count = 800;
-export const duration = 20;
+export const duration = 30;
 export const gripTime = .65;
 export const releaseTime = .6;
 export const assemble = gsap.parseEase('power3.inOut');
@@ -11,17 +11,38 @@ export const explode = gsap.parseEase('expo.out');
 export const photoEase = gsap.parseEase('power2.inOut');
 const clamp = value => Math.max(0, Math.min(1, value));
 
+const cues = [
+  [0, 'open'], [3, 'fist'], [6, 'wand'], [9, 'pinch'], [12, 'peace'],
+  [14.5, 'thumb'], [17, 'heart'], [21, 'stretch'], [24, 'open'], [27, 'fist'],
+];
+
+export function cueAt(time) {
+  for (let i = cues.length - 1; i >= 0; i--) {
+    const [at, id] = cues[i];
+    if (time >= at) return { id, age: time - at, at };
+  }
+  return { id: 'open', age: 0, at: 0 };
+}
+
 export function recordFrame(time) {
-  const gathering = (time >= 3 && time < 5) || (time >= 15 && time < 17);
-  const boom = time >= 13 && time < 14.2;
-  const progress = gathering ? assemble((time - (time < 5 ? 3 : 15)) / 2)
-    : boom ? explode((time - 13) / 1.2) : 1;
-  const spread = gathering ? 1 - progress : boom ? progress : Number(time < 3 || (time >= 14.2 && time < 15));
-  const yaw = time >= 6 && time < 9 ? .87 * Math.sin((time - 6) * Math.PI * 2 / 3) : 0;
-  const grip = time < 12 ? photoEase(clamp((time - 9) / gripTime))
-    : 1 - photoEase(clamp((time - 12) / releaseTime));
-  const pulse = boom ? Math.sin(Math.PI * Math.min(1, (time - 13) / .75)) : 0;
-  return { spread, progress, gathering, yaw, grip, pulse };
+  const cue = cueAt(time);
+  const { id, age } = cue;
+  const gathering = id === 'fist';
+  const spread = gathering ? 1 - assemble(clamp(age / 2.2))
+    : id === 'open' ? (time < 3 ? 1 : explode(clamp(age / 1.25))) : 0;
+  const heart = id === 'heart' ? photoEase(clamp(age / 1.3))
+    : id === 'stretch' ? 1 - photoEase(clamp(age / .95)) : 0;
+  const stretch = id === 'stretch' ? Math.sin(Math.PI * clamp(age / 3)) ** 2 : 0;
+  const grip = id === 'pinch'
+    ? photoEase(clamp(age / gripTime)) * (1 - photoEase(clamp((age - 2.38) / releaseTime))) : 0;
+  return {
+    ...cue, spread, gathering, heart, grip,
+    scale: 1 + .46 * stretch, roll: .12 * stretch, yaw: 0,
+    pulse: time >= 24 && time < 24.75 ? Math.sin(Math.PI * age / .75) : 0,
+    fireAge: time >= 14.5 ? time - 14.5 : Infinity,
+    shots: time >= 12 ? [{ serial: -1, age: time - 12 }] : [],
+    greeting: time, time,
+  };
 }
 
 export function createMotion(seed) {
@@ -32,6 +53,20 @@ export function createMotion(seed) {
   const speed = Float32Array.from({ length: count }, () => .43 + random() * .66);
   const scatter = new Float32Array(tree.length);
   const positions = new Float32Array(tree.length);
+  const heartLayout = new Float32Array(tree.length);
+
+  // Sample concentric heart contours with front and back surfaces. Extra points on
+  // the rim keep the notch and the tip legible when the volume turns.
+  for (let i = 0; i < count; i++) {
+    const a = i * 2.399963229728653;
+    const radius = i % 4 === 0 ? 1 : Math.sqrt(random());
+    const x = 16 * Math.sin(a) ** 3;
+    const y = 13 * Math.cos(a) - 5 * Math.cos(2*a) - 2 * Math.cos(3*a) - Math.cos(4*a);
+    heartLayout.set([
+      .184 * x * radius, .18 * (y + 2) * radius + .55,
+      (i % 2 ? 1 : -1) * 1.18 * Math.sqrt(1 - radius * radius),
+    ], i * 3);
+  }
 
   for (let i = 0; i < count; i++) {
     const j = i * 3;
@@ -83,5 +118,24 @@ export function createMotion(seed) {
     }
   }
 
-  return { tree, positions, phase, drifting, between };
+  function layout({ time, spread, gathering, heart }) {
+    if (spread === 0) positions.set(tree);
+    else if (spread === 1) positions.set(drifting(time));
+    else if (gathering) between(drifting(time), tree, 1 - spread, true);
+    else between(tree, drifting(time), spread, false);
+
+    if (heart > 0) {
+      const angle = .28 * Math.sin(time * .62);
+      const c = Math.cos(angle), s = Math.sin(angle);
+      for (let j = 0; j < positions.length; j += 3) {
+        const x = heartLayout[j], z = heartLayout[j + 2];
+        positions[j] += (x * c + z * s - positions[j]) * heart;
+        positions[j+1] += (heartLayout[j+1] - positions[j+1]) * heart;
+        positions[j+2] += (z * c - x * s - positions[j+2]) * heart;
+      }
+    }
+    return positions;
+  }
+
+  return { tree, positions, phase, layout };
 }

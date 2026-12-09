@@ -6,7 +6,7 @@ export function prepareCardLighting(field) {
   const uniforms = {
     s2Closeup: { value: 0 },
     s2ExposureLimit: { value: .78 },
-    s2FrameColor: { value: new Color('#e8eef8') },
+    s2FrameColor: { value: new Color('#f6ecd8') },
     s2Defocus: { value: 0 },
   };
   field.update(0);
@@ -22,7 +22,9 @@ export function prepareCardLighting(field) {
         uniform vec3 s2FrameColor;
       `).replace(originalLighting, `
         bool isFrame = any(notEqual(imageUv, clamp(imageUv, 0.0, 1.0)));
-        vec3 cardColor = mix(photo, vPaint.rgb, vPaint.a);
+        vec3 cardColor = isFrame
+          ? s2FrameColor
+          : mix(photo / 0.72, vPaint.rgb, vPaint.a);
         if (s2Closeup > 0.0) {
           vec3 closeup = isFrame
             ? s2FrameColor

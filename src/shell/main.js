@@ -11,7 +11,11 @@ const moveSlider = createSlider(document.querySelector('#slider'), document.quer
 const stardust = document.querySelector('#stardust');
 const buttons = new Map();
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-const route = () => scenes.find(scene => '#' + scene.id === location.hash) ?? scenes[0];
+function route() {
+  const scene = scenes.find(item => '#' + item.id === location.hash);
+  if (!scene && location.hash) history.replaceState(null, '', '#' + scenes[0].id);
+  return scene ?? scenes[0];
+}
 let current, frame, desired = route(), pendingReady, pendingDissolve;
 let sound = false, soundChosen = false, hideTimer;
 
