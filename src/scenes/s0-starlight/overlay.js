@@ -91,12 +91,12 @@ function drawGreeting(canvas, text, name, portrait) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#f4f9ff';
-  ctx.shadowColor = 'rgba(183, 216, 255, .25)';
-  ctx.shadowBlur = portrait ? 8 : 11;
+  ctx.shadowColor = 'rgba(183, 216, 255, .10)';
+  ctx.shadowBlur = portrait ? 4 : 5.5;
   ctx.font = `${portrait ? 141 : 105}px "S0 Great Vibes", "PingFang SC", cursive`;
   ctx.fillText(text || 'Merry Christmas', canvas.width / 2, canvas.height * .925, canvas.width * (portrait ? .88 : .66));
   if (name) {
-    ctx.shadowBlur = 8;
+    ctx.shadowBlur = 4;
     ctx.font = `${portrait ? 29 : 26}px "PingFang SC", "Noto Sans SC", sans-serif`;
     ctx.fillText(`给 ${name}`, canvas.width / 2, canvas.height * .958, canvas.width * .8);
   }

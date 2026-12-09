@@ -61,7 +61,8 @@ function photoMaterial(texture) {
       attribute vec3 center, appearance, ornamentColor;
       attribute vec4 tile;
       varying vec4 vTile;
-    `).replace('vColor = ornamentColor;', 'vColor = ornamentColor; vTile = tile;'),
+    `).replace('vColor = ornamentColor;', 'vColor = ornamentColor; vTile = tile;')
+      .replace('eye.xy += position.xy * appearance.x', 'eye.xy += vec2(position.x, position.y * 1.18) * appearance.x'),
     fragmentShader: `
       uniform sampler2D image;
       uniform float time;
@@ -70,18 +71,28 @@ function photoMaterial(texture) {
       varying float vFeatured;
       varying vec4 vTile;
       void main() {
-        vec2 p = (vUv - .5) * 2.0;
+        vec2 p = (vUv - .5) * vec2(2.0, 2.36);
+        float cap = step(abs(p.x), .13) * step(.92, p.y) * step(p.y, 1.10);
+        float handle = (1.0 - smoothstep(.025, .055, abs(length((p - vec2(0.0, 1.10)) * vec2(1.0, 1.4)) - .075)))
+          * step(1.065, p.y);
+        if (cap + handle > .1) {
+          float shine = .76 + .32 * (1.0 - smoothstep(.0,.13,abs(p.x + .035)));
+          gl_FragColor = vec4(vec3(1.12, .77, .29) * shine, clamp(cap + handle, 0.0, 1.0));
+          return;
+        }
         float radius = length(p);
         if (radius > 1.0) discard;
-        vec2 photoUv = mix(vec2(.025), vec2(.975), vUv);
+        vec2 photoUv = mix(vec2(.025), vec2(.975), p * .5 + .5);
         vec3 photograph = texture2D(image, vTile.xy + photoUv * vTile.zw).rgb;
+        float luminance = dot(photograph, vec3(.2126, .7152, .0722));
+        photograph = clamp(mix(vec3(luminance), photograph, 1.3) * 1.2, 0.0, 1.0);
         float sphere = sqrt(max(0.0, 1.0 - radius * radius));
-        float rim = pow(radius, 5.0);
-        float highlight = exp(-dot(p - vec2(-.34, .43), p - vec2(-.34, .43)) * 48.0);
+        float rim = pow(radius, 6.0);
+        float highlight = 1.0 - smoothstep(.09, .19, length(p - vec2(-.34, .43)));
         float featured = vFeatured * smoothstep(12.0, 13.0, time) * (1.0 - smoothstep(17.0, 18.0, time));
-        vec3 glass = mix(photograph, vec3(.34, .45, .55), .14) * (.40 + .28 * sphere + featured * .51);
-        glass += vec3(.58, .70, .84) * rim * (.41 + featured * .20) + vec3(1.35) * highlight;
-        gl_FragColor = vec4(glass, (1.0 - smoothstep(.91, 1.0, radius)) * .91);
+        vec3 glass = photograph * (.77 + .23 * sphere + featured * .40);
+        glass += vec3(.52, .69, .85) * rim * (.70 + featured * .20) + vec3(1.55) * highlight;
+        gl_FragColor = vec4(glass, (1.0 - smoothstep(.91, 1.0, radius)) * .96);
       }
     `,
   });
@@ -210,8 +221,16 @@ export function createOrnaments(group, { photos, textures, seed = 2026 }) {
   const photoItems = Array.from({ length: 32 }, (_, index) => {
     const photo = orderedPhotos[index % orderedPhotos.length];
     const perRow = textures[photo.atlas].userData.perRow ?? 16;
+    const placementIndex = index === 0 ? 4 : index <= 4 ? index - 1 : index;
+    const placement = makePlacement(placementIndex, .33);
+    if (index === 0) {
+      const radius = Math.hypot(placement.center[0], placement.center[2]);
+      placement.angle = .28;
+      placement.center[0] = Math.cos(placement.angle) * radius;
+      placement.center[2] = Math.sin(placement.angle) * radius;
+    }
     return {
-      ...makePlacement(index, .33), photo, size: .16, color: [1, 1, 1], featured: index === 0,
+      ...placement, photo, size: .20, color: [1, 1, 1], featured: index === 0,
       tile: [photo.col / perRow, 1 - (photo.row + 1) / perRow, 1 / perRow, 1 / perRow],
     };
   });

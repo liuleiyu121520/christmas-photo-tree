@@ -278,7 +278,7 @@ async function run() {
     cameraPath(liveTime, landing, spot, interaction?.angle ?? 0, interaction?.zoom ?? 1);
     tree.rotation.y = reflections.rotation.y = -.067 * orbit(liveTime, landing);
     world.update(liveTime, camera, canvas.height);
-    dust.update(liveTime, landing, camera, canvas.height);
+    dust.update(liveTime, landing, canvas.height);
     ribbon.update(liveTime, landing, camera.aspect);
     const impact = star.update(liveTime, landing, camera, spot, portrait);
     bloomPass.strength = .72 + .18 * impact;

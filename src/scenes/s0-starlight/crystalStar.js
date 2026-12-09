@@ -59,7 +59,38 @@ function crystal() {
   return new Mesh(geometry, material);
 }
 
+function createReflection(scene) {
+  const material = new ShaderMaterial({
+    transparent: true, depthWrite: false, blending: AdditiveBlending,
+    uniforms: { time: { value: 0 }, opacity: { value: 0 } },
+    vertexShader: `
+      varying vec2 lake;
+      void main() {
+        lake = (uv-.5)*2.;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
+      }
+    `,
+    fragmentShader: `
+      varying vec2 lake;
+      uniform float time, opacity;
+      void main() {
+        vec2 p = vec2(lake.x + sin(lake.y*17.+time*.78)*.046, lake.y);
+        float radius = length(p);
+        float petal = pow(.5+.5*cos(5.*atan(p.y,p.x)+1.57),1.7);
+        float star = 1.-smoothstep(.19+.21*petal,.36+.29*petal,radius);
+        float wash = exp(-dot(p,p)*5.5);
+        gl_FragColor = vec4(.56,.75,.91,opacity * (.54*star + .39*wash));
+      }
+    `,
+  });
+  const shadow = new Mesh(new PlaneGeometry(2.4, 1.45), material);
+  shadow.renderOrder = -7;
+  scene.add(shadow);
+  return shadow;
+}
+
 export function createCrystalStar(scene) {
+  const mirror = createReflection(scene);
   const root = new Group();
   scene.add(root);
   const form = crystal();
@@ -102,6 +133,10 @@ export function createCrystalStar(scene) {
   root.add(flare);
   return {
     update(time, landing, camera, position, portrait) {
+      mirror.position.set(position.x, -.34 * position.y, position.z);
+      mirror.quaternion.copy(camera.quaternion);
+      mirror.material.uniforms.time.value = time;
+      mirror.material.uniforms.opacity.value = .25 * Math.exp(-position.y * .41);
       root.position.copy(position);
       root.quaternion.copy(camera.quaternion);
       form.rotation.set(.14 * Math.cos(time * .79), .32 * Math.sin(time * .91), -.08 + .10 * Math.sin(time * 1.32));

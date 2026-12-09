@@ -1,10 +1,11 @@
 import {
   AdditiveBlending, BufferAttribute, BufferGeometry, DoubleSide, Mesh, ShaderMaterial, Vector3,
 } from 'three';
-import { flight, flightProgress, flightStart, groundStart, spiral } from './camera.js';
+import { flight, flightProgress, flightStart, spiral } from './camera.js';
 
 const steps = 720;
 const groundSteps = 125;
+const ribbonGroundStart = 2.30;
 
 export function createRibbon(group, reflections) {
   const geometry = new BufferGeometry();
@@ -16,7 +17,7 @@ export function createRibbon(group, reflections) {
   const point = new Vector3();
   const curve = Array.from({ length: steps + 1 }, (_, i) => spiral(i / steps, point).clone());
   const ground = Array.from({ length: groundSteps }, (_, i) => {
-    const time = groundStart + (flightStart - groundStart) * i / groundSteps;
+    const time = ribbonGroundStart + (flightStart - ribbonGroundStart) * i / groundSteps;
     return flight(time, 7.6, point).clone();
   });
   curve.unshift(...ground);
@@ -26,7 +27,7 @@ export function createRibbon(group, reflections) {
       coordinates.push(...curve[i]);
       previous.push(...curve[Math.max(i - 1, 0)]);
       following.push(...curve[Math.min(i + 1, vertices)]);
-      const t = groundStart + (flightStart - groundStart) * i / groundSteps;
+      const t = ribbonGroundStart + (flightStart - ribbonGroundStart) * i / groundSteps;
       edges.push(i < groundSteps ? flightProgress(t, 7.6) : (i - groundSteps) / steps, side);
     }
     if (i < vertices) {
@@ -39,6 +40,31 @@ export function createRibbon(group, reflections) {
   geometry.setAttribute('after', new BufferAttribute(new Float32Array(following), 3));
   geometry.setAttribute('edge', new BufferAttribute(new Float32Array(edges), 2));
   geometry.setIndex(indices);
+
+  let currentLanding = 7.6;
+  function updateGround(landing) {
+    const position = geometry.getAttribute('position');
+    const before = geometry.getAttribute('before');
+    const after = geometry.getAttribute('after');
+    const edge = geometry.getAttribute('edge');
+    for (let i = 0; i < groundSteps; i++) {
+      const time = ribbonGroundStart + (flightStart - ribbonGroundStart) * i / groundSteps;
+      curve[i].copy(flight(time, landing, point));
+    }
+    for (let i = 0; i <= groundSteps; i++) {
+      for (let side = 0; side < 2; side++) {
+        const vertex = i * 2 + side;
+        position.setXYZ(vertex, ...curve[i]);
+        before.setXYZ(vertex, ...curve[Math.max(0, i - 1)]);
+        after.setXYZ(vertex, ...curve[i + 1]);
+        if (i < groundSteps) {
+          const time = ribbonGroundStart + (flightStart - ribbonGroundStart) * i / groundSteps;
+          edge.setX(vertex, flightProgress(time, landing));
+        }
+      }
+    }
+    position.needsUpdate = before.needsUpdate = after.needsUpdate = edge.needsUpdate = true;
+  }
 
   const uniforms = {
     progress: { value: 0 },
@@ -60,7 +86,8 @@ export function createRibbon(group, reflections) {
           if (reflected > .5) {
             p.x += sin(p.y*18.+clock*.85)*.025*p.y;
             p.z += cos(p.y*13.-clock*.61)*.022*p.y;
-            p.y *= -.58;
+            p.y *= -.34;
+            p.y += sin(p.x*9. + p.z*13. + clock*.66) * .019 * (1. + abs(p.y));
           }
           return p;
         }
@@ -77,7 +104,7 @@ export function createRibbon(group, reflections) {
           float viewDot = dot(observer,radial);
           silhouette = smoothstep(-.99,-.06,viewDot);
           front = smoothstep(-.22,.58,viewDot);
-          float taper = (.32+.68*smoothstep(-.21,-.16,edge.x)) * (.32+.68*smoothstep(0.,.028,progress-edge.x));
+          float taper = (.32+.68*smoothstep(-.129,-.110,edge.x)) * (.32+.68*smoothstep(0.,.028,progress-edge.x));
           float halfWidth = mix(4.5,7.6,front) * taper * mix(1.,1.8,reflected);
           clip.xy += normal * edge.y * (2. * halfWidth / 1080.) * clip.w;
           coords = edge;
@@ -109,8 +136,8 @@ export function createRibbon(group, reflections) {
           float foundation = mix(1.0 - .83 * smoothstep(2.55,3.6,clock),1.0,smoothstep(-.035,.006,coords.x));
           alpha *= foundation;
           if (reflected > .5) {
-            alpha = glow * lit * .12 * exp(-max(0.,coords.x)*4.5) * foundation;
-            hue *= vec3(.42,.60,.73);
+            alpha = glow * lit * .25 * exp(-max(0.,coords.x)*5.0) * foundation;
+            hue *= vec3(.65,.78,.88);
           }
           gl_FragColor = vec4(hue,alpha);
         }
@@ -126,10 +153,14 @@ export function createRibbon(group, reflections) {
   const reflection = make(reflections, true);
   return {
     update(time, landing, aspect) {
+      if (landing !== currentLanding) {
+        updateGround(landing);
+        currentLanding = landing;
+      }
       uniforms.progress.value = flightProgress(time, landing);
       uniforms.viewportAspect.value = aspect;
       uniforms.clock.value = time;
-      ribbon.visible = reflection.visible = time > groundStart;
+      ribbon.visible = reflection.visible = time > ribbonGroundStart;
     },
   };
 }

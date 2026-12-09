@@ -35,8 +35,9 @@ function makeBackdrop(scene, seed) {
         float a = hash(vec2(i, 13.3));
         float b = hash(vec2(i + 1.0, 13.3));
         float top = .3 + .7 * hash(vec2(i, 42.7));
-        return mix(mix(a * .32, top, smoothstep(0.0, .53, f)),
-                   mix(top, b * .32, smoothstep(.53, 1.0, f)), step(.53, f));
+        float rise = mix(a * .28, top, clamp(f / .53, 0.0, 1.0));
+        float fall = mix(top, b * .28, clamp((f - .53) / .47, 0.0, 1.0));
+        return mix(rise, fall, step(.53, f));
       }
       vec3 aurora(vec2 uv) {
         float x = uv.x;
@@ -86,26 +87,50 @@ function makeBackdrop(scene, seed) {
         float star = (1.0 - smoothstep(.018, .085, length(cell - center))) * smoothstep(.964, .995, sparkle);
         sky += vec3(.18, .28, .42) * star * (.72 + .28 * sin(time * .65 + sparkle * 71.0));
 
-        float banks = max(1.0 - smoothstep(.04,.32,uv.x), smoothstep(.58,.92,uv.x));
-        float farMountain = horizon + .009 + (.017+.045*banks) * ridge(uv.x * 5.2 + 4.0);
-        float middleMountain = horizon + .001 + (.011+.041*banks) * ridge(uv.x * 10.0 + 15.0);
-        float nearMountain = horizon - .006 + (.009+.044*banks) * ridge(uv.x * 15.0 + 30.0);
-        if (uv.y < farMountain && uv.y > horizon - .02) sky = vec3(.011, .024, .040);
-        if (uv.y < middleMountain && uv.y > horizon - .02) sky = vec3(.009, .018, .029);
-        if (uv.y < nearMountain && uv.y > horizon - .02) sky = vec3(.006, .013, .023);
-        float face = fract(uv.x * 15.0 + 30.0);
-        if (uv.y < nearMountain && uv.y > horizon + .001 && face > .52) sky += vec3(.007, .014, .019) * banks;
 
-        float reflectedY = horizon + (horizon - uv.y) * 1.76;
-        vec2 reflectedUv = vec2(uv.x + .017 * sin(uv.y * 33.0 + time * .18), reflectedY);
-        vec3 ice = mix(vec3(.005, .013, .027), vec3(.009, .020, .031), smoothstep(0.0, horizon, uv.y));
-        ice += aurora(reflectedUv) * .13 + aurora(reflectedUv + vec2(.014,-.036)) * .10;
+        float banks = max(1.0 - smoothstep(.04,.32,uv.x), smoothstep(.58,.92,uv.x));
+        float farMountain = horizon + .012 + (.020 + .046 * banks) * ridge(uv.x * 5.2 + 4.0);
+        float middleMountain = horizon + .004 + (.015 + .040 * banks) * ridge(uv.x * 9.0 + 15.0);
+        float nearMountain = horizon - .004 + (.013 + .040 * banks) * ridge(uv.x * 14.0 + 30.0);
+        if (uv.y < farMountain && uv.y > horizon - .02) {
+          float face = fract(uv.x * 5.2 + 4.0);
+          sky = vec3(${color('#1a2640')}) * mix(.82, 1.10, step(.53, face));
+          sky += vec3(.004, .008, .012) * (1.0 - smoothstep(.000, .002, abs(uv.y - farMountain)));
+        }
+        if (uv.y < middleMountain && uv.y > horizon - .02) {
+          float face = fract(uv.x * 9.0 + 15.0);
+          sky = vec3(${color('#223149')}) * mix(.76, 1.12, step(.53, face));
+          sky += vec3(.005, .009, .013) * (1.0 - smoothstep(.000, .002, abs(uv.y - middleMountain)));
+        }
+        if (uv.y < nearMountain && uv.y > horizon - .02) {
+          float face = fract(uv.x * 14.0 + 30.0);
+          sky = vec3(${color('#2a3a52')}) * mix(.68, 1.10, step(.53, face));
+          sky += vec3(.007, .012, .017) * (1.0 - smoothstep(.000, .0018, abs(uv.y - nearMountain)));
+        }
+
+        // The displaced samples soften the vertically stretched sky reflection.
+        float iceDepth = clamp((horizon - uv.y) / horizon, 0.0, 1.0);
+        float reflectedY = horizon + (horizon - uv.y) / 1.3 + .307;
+        float ripple = .010 * sin(uv.y * 31.0 + time * .18);
+        vec2 reflectedUv = vec2(uv.x + ripple, reflectedY);
+        vec3 reflection = vec3(0.0);
+        if (uv.y < horizon + .002) {
+          reflection = aurora(reflectedUv) * .40;
+          reflection += aurora(reflectedUv + vec2(.016, -.032)) * .30;
+          reflection += aurora(reflectedUv + vec2(-.016, .032)) * .30;
+        }
+
+        vec3 ice = mix(vec3(.0055, .012, .021), vec3(.012, .024, .038), iceDepth);
+        ice += reflection * .45;
         float frost = .5 + .5 * sin(uv.x * 25.0 + sin(uv.y * 23.0) * 1.3 + time * .08);
         float crossLight = exp(-abs(uv.y - .10 - .018 * sin(uv.x * 8.0 + time * .1)) * 35.0);
         float horizonMist = exp(-abs(uv.y - horizon + .013) * 67.0);
+        float crackLine = abs(uv.y - .055 - .018 * sin(uv.x * 17.0) - .005 * sin(uv.x * 61.0));
+        float crack = exp(-crackLine * 1700.0) * smoothstep(.56, .74, uv.x) * (1.0 - smoothstep(.88, 1.0, uv.x));
         float grain = hash(gl_FragCoord.xy);
-        ice += vec3(.001,.003,.006) * frost + vec3(.002,.006,.011) * crossLight;
-        ice += vec3(.008,.014,.023) * horizonMist * .50 + (grain - .5) * .0012;
+        ice += vec3(.001, .003, .006) * frost + vec3(.002, .006, .011) * crossLight;
+        ice += vec3(.008, .014, .023) * horizonMist * .5 + vec3(.011, .017, .024) * crack;
+        ice += (grain - .5) * .0012;
         float iceEdge = smoothstep(horizon - .006, horizon + .002, uv.y);
         gl_FragColor = vec4(mix(ice, sky, iceEdge), 1.0);
       }
@@ -176,7 +201,7 @@ function makeRipples(scene, random) {
     for (let i = 0; i < perRing; i++) {
       const index = ring * perRing + i;
       const angle = random() * Math.PI * 2;
-      const offset = (random() + random() - 1) * .17;
+      const offset = (random() + random() - 1) * .075;
       positions.set([Math.cos(angle) * (1 + offset), .035, Math.sin(angle) * (1 + offset)], index * 3);
       particles.set([ring, random(), random()], index * 3);
     }
@@ -194,15 +219,17 @@ function makeRipples(scene, random) {
       uniform float time, pixelHeight;
       varying float opacity;
       void main() {
-        float life = time - 2.1 - particle.x * 2.5;
-        float elapsed = mod(max(life, 0.0), 10.0);
+        float life = time - 2.1;
+        float elapsed = mod(max(life, 0.0) + (3.0 - particle.x) * 2.5, 10.0);
         float radius = 3.15 + elapsed * .48;
         vec3 p = vec3(position.x * radius, position.y + particle.y * .018, position.z * radius);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
-        gl_PointSize = max(1.0, (1.0 + particle.y) * pixelHeight / 1080.0);
-        opacity = step(0.0, life) * smoothstep(0.0, .6, elapsed)
-          * (1.0 - smoothstep(7.0, 10.0, elapsed)) * (.07 + .38 * particle.z);
-        opacity *= (.37 + .63 * pow(.5 + .5 * cos(atan(position.z, position.x) * 7.0 + particle.x * 1.3), 2.0));
+        gl_PointSize = max(1.0, (1.3 + particle.y * 1.2) * pixelHeight / 1080.0);
+        float appear = smoothstep(0.0, 1.2, life);
+        float sparkle = .82 + .18 * sin(time * 1.3 + particle.y * 39.0 + particle.x * 4.0);
+        opacity = appear * smoothstep(0.0, .5, elapsed)
+          * (1.0 - smoothstep(7.0, 10.0, elapsed)) * (.42 + .72 * particle.z) * sparkle;
+        opacity *= (.58 + .42 * pow(.5 + .5 * cos(atan(position.z, position.x) * 7.0 + particle.x * 1.3), 2.0));
       }
     `,
     fragmentShader: `
@@ -210,7 +237,7 @@ function makeRipples(scene, random) {
       void main() {
         float r = length(gl_PointCoord - .5);
         float shape = 1.0 - smoothstep(.03, .5, r);
-        gl_FragColor = vec4(.61, .74, .87, shape * opacity);
+        gl_FragColor = vec4(.94, 1.05, 1.18, shape * opacity);
       }
     `,
   });
