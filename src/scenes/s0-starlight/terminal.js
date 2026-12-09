@@ -116,8 +116,8 @@ function makeTelemetry(portrait) {
 }
 
 export function createTerminal(scene, { width, height, portrait = false }) {
-  const bounds = portrait ? [.025, .693, .48, .93] : [.032, .425, .368, .882];
-  const size = portrait ? 14 : 17;
+  const bounds = portrait ? [.025, .693, .48, .93] : [.032, .425, .312, .882];
+  const size = (portrait ? 14 : 17) * .9;
   const lineHeight = Math.round(size * 1.42);
   const linesOnScreen = Math.floor((bounds[3] - bounds[1]) * height / lineHeight);
   const visibleRows = linesOnScreen - 2;
@@ -171,10 +171,10 @@ export function createTerminal(scene, { width, height, portrait = false }) {
         vec4 glyph = texture2D(image, uv);
         float limit = characters * glyphWidth;
         float typed = mix(1., 1. - step(limit, lineUv.x), current);
-        glyph.a *= typed;
+        glyph.a *= typed * mix(1., .45 / .22, current);
         float box = step(limit, lineUv.x) * (1. - step(limit + glyphWidth * .82, lineUv.x))
           * step(.19, lineUv.y) * (1. - step(.81, lineUv.y)) * current * cursor;
-        vec4 accent = vec4(.62, .91, 1., box * .40);
+        vec4 accent = vec4(.62, .91, 1., box * .45);
         glyph = mix(glyph, accent, box);
         if (glitch > .001) {
           float shift = glyphWidth * .28;
@@ -201,12 +201,12 @@ export function createTerminal(scene, { width, height, portrait = false }) {
   const prefix = [0];
   lengths.forEach(length => prefix.push(prefix.at(-1) + length));
   const cycleLength = prefix.at(-1);
-  const initialCharacters = prefix[24] + 4;
+  let command = '$ node starlight.js --photos 240';
   let events = [], bursts = [], previousRows = '', previousCursor = -1;
   let charWidth = 0;
 
   function positionAt(time) {
-    return initialCharacters + Math.max(0, time) * characterRate;
+    return Math.max(0, time - 1) * characterRate;
   }
 
   function absolutePrefix(index) {
@@ -239,7 +239,10 @@ export function createTerminal(scene, { width, height, portrait = false }) {
       }
     }
     events.sort((a, b) => a.time - b.time);
-    const entries = [...snippets, ...events.map(event => `[${event.time.toFixed(2).padStart(5, '0')}] ${event.text}`)];
+    const photoEvent = actualEvents.find(event => event.text.includes('photos.stream('));
+    const photoCount = photoEvent?.text.match(/\bbank=(\d+)/)?.[1] ?? '240';
+    command = `$ node starlight.js --photos ${photoCount}`;
+    const entries = [...snippets, command, ...events.map(event => `[${event.time.toFixed(2).padStart(5, '0')}] ${event.text}`)];
     atlas.height = tileHeight * entries.length;
     const context = atlas.getContext('2d');
     context.font = `${size * 2}px "SF Mono", Menlo, monospace`;
@@ -247,9 +250,9 @@ export function createTerminal(scene, { width, height, portrait = false }) {
     charWidth = context.measureText('M').width;
     entries.forEach((line, index) => {
       const y = (index + .5) * tileHeight;
-      const isEvent = index >= snippets.length;
-      const highlight = isEvent ? line.match(/(?:OK|✓)$/) : line.match(/^(?:const|let|return)\b/);
-      const ink = isEvent ? 'rgba(159,232,255,.45)' : 'rgba(159,232,255,.30)';
+      const isEvent = index > snippets.length;
+      const highlight = isEvent ? line.match(/(?:OK|✓)$/) : null;
+      const ink = isEvent ? 'rgba(159,232,255,.34)' : 'rgba(159,232,255,.22)';
       context.fillStyle = ink;
       if (!highlight) {
         context.fillText(line, 0, y);
@@ -259,7 +262,7 @@ export function createTerminal(scene, { width, height, portrait = false }) {
       const finish = highlight.index + highlight[0].length;
       context.fillText(start, 0, y);
       context.fillText(line.slice(finish), context.measureText(line.slice(0, finish)).width, y);
-      context.fillStyle = isEvent ? 'rgba(151,228,208,.45)' : 'rgba(159,232,255,.45)';
+      context.fillStyle = 'rgba(151,228,208,.34)';
       context.fillText(highlight[0], context.measureText(start).width, y);
     });
     texture.needsUpdate = true;
@@ -272,26 +275,31 @@ export function createTerminal(scene, { width, height, portrait = false }) {
   function update(time, opacity = 1, data = {}) {
     const position = positionAt(time);
     const currentIndex = indexAt(position);
-    const rows = [];
-    for (let index = Math.max(0, currentIndex - visibleRows); index <= currentIndex; index++) {
-      const id = index % snippets.length;
-      const start = absolutePrefix(index);
-      const isCurrent = index === currentIndex;
-      rows.push({
-        marker: isCurrent ? position + .001 : absolutePrefix(index + 1),
-        atlas: id, characters: isCurrent ? clamp(position - start, 0, snippets[id].length) : snippets[id].length,
-        current: isCurrent ? 1 : 0,
+    const booting = time <= 1;
+    const bootProgress = clamp((time - .2) / .8, 0, 1);
+    const rows = [{ marker: -1, atlas: snippets.length, characters: command.length * bootProgress, current: booting ? 1 : 0 }];
+    if (!booting) {
+      for (let index = Math.max(0, currentIndex - visibleRows); index <= currentIndex; index++) {
+        const id = index % snippets.length;
+        const start = absolutePrefix(index);
+        const isCurrent = index === currentIndex;
+        rows.push({
+          marker: isCurrent ? position + .001 : absolutePrefix(index + 1),
+          atlas: id, characters: isCurrent ? clamp(position - start, 0, snippets[id].length) : snippets[id].length,
+          current: isCurrent ? 1 : 0,
+        });
+      }
+      events.forEach((event, index) => {
+        if (event.time <= time) rows.push({ marker: positionAt(event.time), atlas: snippets.length + 1 + index, characters: 0, current: 0 });
       });
     }
-    events.forEach((event, index) => {
-      if (event.time <= time) rows.push({ marker: positionAt(event.time), atlas: snippets.length + index, characters: 0, current: 0 });
-    });
     rows.sort((a, b) => a.marker - b.marker);
     const visible = rows.slice(-visibleRows);
-    const rowKey = visible.map(row => `${row.atlas}/${Math.floor(row.characters)}/${row.current}`).join('|');
+    const rowKey = visible.map(row => `${row.atlas}/${Math.floor(row.characters + 1e-7)}/${row.current}`).join('|');
     if (rowKey !== previousRows) {
       previousRows = rowKey;
-      visible.forEach((row, index) => rowState.setXYZW(index, row.atlas, Math.floor(row.characters), row.current, visibleRows - visible.length + index));
+      const padding = Math.min(2, visibleRows - visible.length);
+      visible.forEach((row, index) => rowState.setXYZW(index, row.atlas, Math.floor(row.characters + 1e-7), row.current, padding + index));
       geometry.instanceCount = visible.length;
       rowState.needsUpdate = true;
     }
@@ -301,7 +309,7 @@ export function createTerminal(scene, { width, height, portrait = false }) {
       uniforms.cursor.value = cursor;
     }
     const nextCharacters = position - absolutePrefix(currentIndex);
-    uniforms.rowShift.value = 1 - clamp(nextCharacters / 7, 0, 1);
+    uniforms.rowShift.value = !booting && rows.length > visibleRows ? 1 - clamp(nextCharacters / 7, 0, 1) : 0;
     const pulse = bursts.reduce((strongest, start) => Math.max(strongest,
       time >= start && time < start + .12 ? 1 - (time - start) / .12 : 0), 0);
     uniforms.glitch.value = pulse;

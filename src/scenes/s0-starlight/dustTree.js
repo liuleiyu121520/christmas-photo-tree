@@ -10,6 +10,9 @@ const layerHeight = .71;
 const branchEnds = [31, 61, 90, 117, 142, 166, 188, 208, 227, 240];
 const photoSize = .212;
 const chargeTime = .15;
+const canopyLine = treeHeight * .75;
+const startOverhead = Math.sin(Math.PI / 9);
+const fullOverhead = Math.sin(26 * Math.PI / 180);
 const silver = new Color(188 / 255, 212 / 255, 1);
 const rose = new Color(1, 154 / 255, 176 / 255);
 
@@ -91,12 +94,13 @@ export function createDustTree(tree, reflections, { photos, textures, seed, comp
   const budget = compact ? 25000 : 61440;
   const samplesPerPhoto = Math.min(256, Math.max(1, Math.round(budget / photos.length)));
   const count = photos.length * samplesPerPhoto;
+  const capacity = count + Math.floor(count / 5);
   const layerEvents = Array.from({ length: levels }, (_, index) => ({ layer: index + 1, time: Infinity, count: 0 }));
-  const origins = new Float32Array(count * 3);
-  const positions = new Float32Array(count * 3);
-  const colors = new Float32Array(count * 3);
-  const seedData = new Float32Array(count * 4);
-  const timing = new Float32Array(count * 3);
+  const origins = new Float32Array(capacity * 3);
+  const positions = new Float32Array(capacity * 3);
+  const colors = new Float32Array(capacity * 3);
+  const seedData = new Float32Array(capacity * 4);
+  const timing = new Float32Array(capacity * 3);
   const sampled = new Color();
   for (const [index, photo] of photos.entries()) {
     const spot = spots[index];
@@ -151,11 +155,36 @@ export function createDustTree(tree, reflections, { photos, textures, seed, comp
     }
   }
 
-  const geometry = new BufferGeometry();
-  for (const [name, array, size] of [
+  const attributes = [
     ['position', positions, 3], ['photoColor', colors, 3], ['origin', origins, 3],
     ['grain', seedData, 4], ['timing', timing, 3],
-  ]) geometry.setAttribute(name, new BufferAttribute(array, size));
+  ];
+  const canopyRandom = rng(seed + 2849);
+  let canopySeen = 0, canopyEnd = count;
+  for (let source = 0; source < count; source++) {
+    if (positions[source * 3 + 1] < canopyLine || ++canopySeen % 5) continue;
+    for (const [, array, size] of attributes) {
+      array.copyWithin(canopyEnd * size, source * size, (source + 1) * size);
+    }
+    positions[canopyEnd * 3] += (canopyRandom() - .5) * .051;
+    positions[canopyEnd * 3 + 1] = Math.max(canopyLine, positions[canopyEnd * 3 + 1] + (canopyRandom() - .5) * .055);
+    positions[canopyEnd * 3 + 2] += (canopyRandom() - .5) * .051;
+    seedData[canopyEnd * 4] = canopyRandom();
+    seedData[canopyEnd * 4 + 1] = canopyRandom();
+    // Mark the added canopy grains without changing their original launch level.
+    timing[canopyEnd * 3] *= -1;
+    canopyEnd++;
+  }
+
+  const geometry = new BufferGeometry();
+  const mirrorGeometry = new BufferGeometry();
+  for (const [name, array, size] of attributes) {
+    const buffer = new BufferAttribute(array.subarray(0, canopyEnd * size), size);
+    geometry.setAttribute(name, buffer);
+    mirrorGeometry.setAttribute(name, buffer);
+  }
+  geometry.setDrawRange(0, count);
+  mirrorGeometry.setDrawRange(0, count);
   const common = {
     instant: { value: 0 },
     landing: { value: 7.6 },
@@ -168,6 +197,7 @@ export function createDustTree(tree, reflections, { photos, textures, seed, comp
     captureGlow: { value: 0 },
     pointScale: { value: 1 },
     snowCover: { value: 0 },
+    overheadGrade: { value: 0 },
   };
   function make(group, reflected) {
     const material = new ShaderMaterial({
@@ -178,12 +208,12 @@ export function createDustTree(tree, reflections, { photos, textures, seed, comp
         attribute vec3 photoColor, origin, timing;
         attribute vec4 grain;
         uniform float instant, landing, resolutionHeight, focusAmount, focusDepth, focusAspect;
-        uniform float glintPulse, captureGlow, pointScale, snowCover;
+        uniform float glintPulse, captureGlow, pointScale, snowCover, overheadGrade;
         uniform vec3 focusDisc;
         varying vec3 ink;
         varying float opacity, softness;
         void main() {
-          float launch = 2.03 + (landing - 3.08) * timing.x + timing.y + ${chargeTime};
+          float launch = 2.03 + (landing - 3.08) * abs(timing.x) + timing.y + ${chargeTime};
           float raw = (instant - launch) / timing.z;
           if (raw < 0.) {
             gl_Position = vec4(2.,2.,2.,1.);
@@ -220,6 +250,12 @@ export function createDustTree(tree, reflections, { photos, textures, seed, comp
           float coating = snowCover * rim;
           float luminance = dot(ink, vec3(.2126,.7152,.0722));
           ink = mix(ink, vec3(luminance), .24 * coating) * (1. + .12 * coating);
+          #ifndef ICE_MIRROR
+            float ridge = smoothstep(.22,.76,edge);
+            ink = mix(ink, luminance * vec3(.94,.99,1.07), .20 * ridge * overheadGrade);
+            ink *= 1. + overheadGrade * mix(-.15,.20,ridge);
+            if (timing.x < 0.) opacity *= overheadGrade;
+          #endif
           #ifdef ICE_MIRROR
             p.y *= -.34;
             p.x += sin(p.y*21.+instant*.60) * (.053 + abs(p.y)*.060);
@@ -293,7 +329,8 @@ export function createDustTree(tree, reflections, { photos, textures, seed, comp
         }
       `,
     });
-    const points = new Points(geometry, material);
+    const points = new Points(reflected ? mirrorGeometry : geometry, material);
+    points.name = reflected ? 'S0 tree reflection' : 'S0 tree dust';
     points.frustumCulled = false;
     points.renderOrder = reflected ? -6 : 1;
     group.add(points);
@@ -311,6 +348,11 @@ export function createDustTree(tree, reflections, { photos, textures, seed, comp
       common.snowCover.value = ease((time - 10) / 20);
       common.glintPulse.value = glintPulse;
       common.focusAmount.value = focus?.amount ?? 0;
+      const pitch = camera.matrixWorld.elements[9];
+      const overhead = ease((pitch - startOverhead) / (fullOverhead - startOverhead))
+        * ease((time - 25.5) / 1.5) * (1 - common.focusAmount.value);
+      common.overheadGrade.value = overhead;
+      geometry.setDrawRange(0, overhead > .001 ? canopyEnd : count);
       if (focus?.amount > 0) {
         const disc = common.focusDisc.value;
         const depth = -disc.copy(focus.center).applyMatrix4(camera.matrixWorldInverse).z;

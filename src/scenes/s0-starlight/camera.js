@@ -74,11 +74,13 @@ export function treeTime(time) {
 export function createCameraPath(camera, portrait) {
   const aim = new Vector3();
   const closeAim = new Vector3();
-  const fov = 35;
-  const tangent = Math.tan(MathUtils.degToRad(fov / 2));
-  camera.fov = fov;
+  camera.fov = 35;
   camera.updateProjectionMatrix();
   return (time, landing, lead, interactionAngle, zoom, shot = null) => {
+    const ringEmphasis = ease((time - 12.5) / 2) * (1 - ease((time - 16) / 1.5));
+    camera.fov = MathUtils.lerp(35, portrait ? 80 : 60, ringEmphasis);
+    camera.updateProjectionMatrix();
+    const tangent = Math.tan(MathUtils.degToRad(camera.fov / 2));
     const build = ease((time - 2.05) / (landing - 2.05));
     const reverie = orbit(time, 8);
     const breath = Math.sin(reverie * tau / 6) * .020 * ease(reverie);
@@ -101,11 +103,14 @@ export function createCameraPath(camera, portrait) {
       const outro = ease((time - 25.5) / 2.5);
       const cycle = Math.max(0, time - filmDuration) * tau / 40;
       const finalPitch = 35 + 10 * Math.sin(cycle + Math.PI - Math.asin(.30));
-      const pitch = MathUtils.degToRad(MathUtils.lerp(32, finalPitch, outro));
+      const ringPitch = MathUtils.lerp(32, portrait ? 28 : 18, ringEmphasis);
+      const pitch = MathUtils.degToRad(MathUtils.lerp(ringPitch, finalPitch, outro));
       const arc = (finalPitch - 38) * (portrait ? .13 : .23);
-      const range = MathUtils.lerp(portrait ? 46 : 23, (portrait ? 47 : 29.3) + arc, outro) * zoom;
+      const openingRange = MathUtils.lerp(portrait ? 46 : 23, portrait ? 16.8 : 13.6, ringEmphasis);
+      const range = MathUtils.lerp(openingRange, (portrait ? 47 : 29.3) + arc, outro) * zoom;
       const ringRange = MathUtils.lerp(distance, Math.cos(pitch) * range, ringView);
-      const ringAim = MathUtils.lerp(portrait ? 2.70 : 2.15, portrait ? 2.5 : 1.34, outro);
+      const openingAim = MathUtils.lerp(portrait ? 2.70 : 2.15, 2, ringEmphasis);
+      const ringAim = MathUtils.lerp(openingAim, portrait ? 2.5 : 1.34, outro);
       height = MathUtils.lerp(height, ringAim + Math.sin(pitch) * range, ringView);
       camera.position.set(Math.sin(angle) * ringRange, height, Math.cos(angle) * ringRange);
       aim.y = MathUtils.lerp(aim.y, ringAim, ringView);

@@ -1,4 +1,4 @@
-import { CanvasTexture, Mesh, PlaneGeometry, ShaderMaterial, SRGBColorSpace } from 'three';
+import { CanvasTexture, Color, Mesh, PlaneGeometry, ShaderMaterial, SRGBColorSpace } from 'three';
 import { ease } from './camera.js';
 import { assetUrl } from '../../engine/params.js';
 import { createTerminal } from './terminal.js';
@@ -67,6 +67,37 @@ function makeOverlayMesh(canvas, renderOrder) {
   return mesh;
 }
 
+function makeGreetingShade() {
+  const material = new ShaderMaterial({
+    uniforms: { ink: { value: new Color('#050a18') }, opacity: { value: 0 } },
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+    vertexShader: `
+      varying float heightInShade;
+      void main() {
+        heightInShade = uv.y;
+        gl_Position = vec4(position.x, uv.y * .44 - 1., 0., 1.);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 ink;
+      uniform float opacity;
+      varying float heightInShade;
+      void main() {
+        gl_FragColor = vec4(ink, opacity * (1. - smoothstep(0., 1., heightInShade)));
+      }
+    `,
+  });
+  const shade = new Mesh(new PlaneGeometry(2, 2), material);
+  shade.name = 'S0 greeting shade';
+  shade.renderOrder = 999;
+  shade.frustumCulled = false;
+  shade.visible = false;
+  return shade;
+}
+
 function drawGreeting(canvas, text, portrait, signatureTop = Infinity) {
   const ctx = canvas.getContext('2d');
   ctx.textAlign = 'center';
@@ -121,6 +152,8 @@ export function createOverlay(scene, { text = '', name = '', portrait = false } 
   const width = portrait ? 1080 : 1920;
   const height = portrait ? 1920 : 1080;
   const terminal = createTerminal(scene, { width, height, portrait });
+  const shade = makeGreetingShade();
+  scene.add(shade);
 
   const greetingCanvas = makeCanvas(width, height);
   const greeting = makeOverlayMesh(greetingCanvas, 1001);
@@ -162,13 +195,18 @@ export function createOverlay(scene, { text = '', name = '', portrait = false } 
       const departure = (1 - ease((time - 10.5) / .5)) ** 3;
       const returnFade = ease((time - 26.5) / .8);
       const interactiveFade = 1 - ease(interactiveFocus);
+      const outroLayout = ease((time - 26.25) / .65);
+      const shadeOpacity = .55 * outroLayout * interactiveFade;
+      shade.visible = shadeOpacity > .001;
+      shade.material.uniforms.opacity.value = shadeOpacity;
       const codeFade = Math.max(1 - ease((time - 21) / .65), ease((time - 26) / .8)) * interactiveFade;
       terminal.update(terminalTime, codeFade, telemetry);
       const firstAppearance = entrance * departure;
       const visible = Math.max(firstAppearance, returnFade) * interactiveFade;
       greeting.visible = visible > .001;
       greeting.material.uniforms.opacity.value = visible;
-      greeting.material.uniforms.offset.value = -24 / height * (1 - entrance);
+      const greetingDrop = cleanName ? (portrait ? .004 : .0075) : .015;
+      greeting.material.uniforms.offset.value = -24 / height * (1 - entrance) - 2 * greetingDrop * outroLayout;
       greeting.material.uniforms.scale.value = 1;
       greeting.material.uniforms.blur.value = 5 * (1 - entrance);
       if (!cleanName) return;
@@ -178,7 +216,7 @@ export function createOverlay(scene, { text = '', name = '', portrait = false } 
       const heroAlpha = ease((time - 23) / .6) * interactiveFade;
       const move = ease((time - 25.5) / 1.5);
       const scale = 1 - (1 - .020 / .035) * move;
-      const target = -.49 - .48 * move;
+      const target = -.49 - .48 * move - (portrait ? 0 : .015 * outroLayout);
       closeName.visible = heroAlpha > .001;
       closeName.material.uniforms.opacity.value = heroAlpha;
       closeName.material.uniforms.scale.value = scale;

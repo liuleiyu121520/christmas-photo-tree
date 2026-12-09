@@ -13,8 +13,12 @@ const rings = [
 ];
 const cardCount = rings.reduce((total, ring) => total + ring.count, 0);
 const permanentStart = 84;
+const rearRenderOrder = -.25;
 const radians = Math.PI / 180;
 const openingCameraAngle = Math.PI / 2 - (-.35 + (38.6 + 4 * 5) * radians);
+const ringBearing = -.35 + (38.6 + 4 * 7) * radians;
+const ellipseForward = new Vector3(Math.sin(ringBearing), 0, Math.cos(ringBearing));
+const ellipseSide = new Vector3(Math.cos(ringBearing), 0, -Math.sin(ringBearing));
 const clamp = value => Math.max(0, Math.min(1, value));
 const localUp = new Vector3(0, 1, 0);
 const faceMatrix = new Matrix4();
@@ -32,8 +36,10 @@ const eye = new Vector3();
 const rotation = new Quaternion();
 const flutter = new Quaternion();
 const wobbleAxis = new Vector3(0, 1, 0);
-const rollAxis = new Vector3(0, 0, 1);
 const center = new Vector3();
+const ellipsePoint = new Vector3();
+const ellipseNormal = new Vector3();
+const screenPoint = new Vector3();
 const transform = new Matrix4();
 
 function makeBatch(texture, capacity) {
@@ -41,7 +47,7 @@ function makeBatch(texture, capacity) {
   geometry.setAttribute('tile', new InstancedBufferAttribute(new Float32Array(capacity * 4), 4));
   geometry.setAttribute('appearance', new InstancedBufferAttribute(new Float32Array(capacity * 4), 4));
   const material = new ShaderMaterial({
-    uniforms: { image: { value: texture } },
+    uniforms: { image: { value: texture }, orderedDepth: { value: 0 } },
     transparent: true,
     depthWrite: false,
     side: DoubleSide,
@@ -58,6 +64,7 @@ function makeBatch(texture, capacity) {
     `,
     fragmentShader: `
       uniform sampler2D image;
+      uniform float orderedDepth;
       varying vec4 vTile, vAppearance;
       varying vec2 vUv;
       float roundedBox(vec2 p, vec2 b, float r) {
@@ -79,7 +86,9 @@ function makeBatch(texture, capacity) {
         vec3 ink = mix(paper, photograph, inside);
         ink *= mix(.55, 1., clamp(1. - vAppearance.y, 0., 1.));
         float alpha = shape * vAppearance.x;
-        gl_FragColor = vec4(mix(vec3(.012,.018,.030), ink, shape), max(alpha, shadow * vAppearance.x));
+        float coverage = max(alpha, shadow * vAppearance.x);
+        if (orderedDepth > .5 && coverage < .015) discard;
+        gl_FragColor = vec4(mix(vec3(.012,.018,.030), ink, shape), coverage);
       }
     `,
   });
@@ -106,12 +115,21 @@ async function prepareMedium(photo) {
   return texture;
 }
 
-function ringPosition(out, ring, slot, time) {
+function ringPosition(out, ring, slot, time, portrait, ringEmphasis) {
   const angle = tau * (slot + .5) / ring.count + ring.speed * radians * Math.max(0, time - 13) + .32;
   const radius = treeRadius * ring.radius;
   const tilt = ring.tilt * radians;
-  return out.set(Math.cos(angle) * radius, treeHeight * ring.height + Math.sin(angle) * radius * Math.sin(tilt),
+  out.set(Math.cos(angle) * radius, treeHeight * ring.height + Math.sin(angle) * radius * Math.sin(tilt),
     Math.sin(angle) * radius * Math.cos(tilt));
+  if (ring === rings[0] && ringEmphasis > 0) {
+    const major = portrait ? 10 : 8;
+    const minor = treeRadius * (portrait ? 1.1 : ring.radius);
+    ellipsePoint.copy(ellipseForward).multiplyScalar(Math.cos(angle) * major + .9)
+      .addScaledVector(ellipseSide, Math.sin(angle) * minor);
+    ellipsePoint.y = treeHeight * ring.height + Math.cos(angle) * major * Math.sin(tilt);
+    out.lerp(ellipsePoint, ringEmphasis);
+  }
+  return out;
 }
 
 function bezier(out, a, b, c, d, progress) {
@@ -212,14 +230,7 @@ export function createPhotoRings(scene, { photos, textures, ornaments, tree }) {
   const rearBatches = textures.map(texture => {
     const batch = makeBatch(texture, cardCount);
     batch.name = 'S0 rear photo';
-    batch.renderOrder = 0;
-    group.add(batch);
-    return batch;
-  });
-  const foregroundBatches = textures.map(texture => {
-    const batch = makeBatch(texture, 6);
-    batch.name = 'S0 foreground photo';
-    batch.renderOrder = 7;
+    batch.renderOrder = rearRenderOrder;
     group.add(batch);
     return batch;
   });
@@ -255,7 +266,6 @@ export function createPhotoRings(scene, { photos, textures, ornaments, tree }) {
       group.visible = time >= 10.5;
       for (const batch of atlasBatches) batch.count = 0;
       for (const batch of rearBatches) batch.count = 0;
-      for (const batch of foregroundBatches) batch.count = 0;
       for (const batch of mediumBatches.values()) batch.count = 0;
       if (time < 10.5) {
         fragments.update(time, pixelHeight);
@@ -268,6 +278,8 @@ export function createPhotoRings(scene, { photos, textures, ornaments, tree }) {
       const cameraAngle = Math.atan2(camera.position.z, camera.position.x);
       const visibleFocus = 1 - ease((focusAmount - .12) / .55);
       const projectionScale = pixelHeight * camera.projectionMatrix.elements[5] * .5;
+      const portrait = camera.aspect < 1;
+      const ringEmphasis = ease((time - 12.5) / 2) * (1 - ease((time - 16) / 1.5));
       for (const card of cards) {
         const start = 10.5 + card.index * .025;
         if (time < start) continue;
@@ -276,11 +288,10 @@ export function createPhotoRings(scene, { photos, textures, ornaments, tree }) {
         if (travel < .70) photo = card.entryPhoto;
         const orbitAngle = tau * (card.slot + .5) / card.ring.count + .32;
         let phase = orbitAngle + card.ring.speed * radians * Math.max(0, time - 13);
-        const target = ringPosition(card.current, card.ring, card.slot, time);
+        const target = ringPosition(card.current, card.ring, card.slot, time, portrait, ringEmphasis);
         let alpha = 1;
         let width = card.ring.size;
         let captureProgress = 0;
-        let foreground = 0;
         if (travel < 1) {
           origin.copy(camera.position).addScaledVector(forward, .7).addScaledVector(right, -2.5).addScaledVector(up, -1.9);
           near.copy(camera.position).addScaledVector(forward, 2.5).addScaledVector(right, -2.0).addScaledVector(up, -1.25);
@@ -326,22 +337,6 @@ export function createPhotoRings(scene, { photos, textures, ornaments, tree }) {
           position.z *= 1 - .64 * contraction;
           position.y += contraction * 1.1;
         }
-        if (card.index < 24 && card.index % 4 === 0) {
-          foreground = ease((time - 14.35) / .55) * (1 - ease((time - 15.15) / .55));
-          if (foreground > 0) {
-            const rank = card.index / 4;
-            const portrait = camera.aspect < 1;
-            const depth = portrait ? 14 : 8.7 + .12 * Math.abs(rank - 2.5);
-            const y = portrait ? (rank < 3 ? -.53 : -.82) : -.56 + .045 * Math.cos(rank * Math.PI);
-            const x = (portrait ? (rank % 3 - 1) * .55 : -.75 + rank * .3)
-              + .012 * Math.sin(time * 1.7 + rank * 1.3);
-            const tangent = 1 / camera.projectionMatrix.elements[5];
-            worldTarget.copy(camera.position).addScaledVector(forward, depth)
-              .addScaledVector(right, x * depth * tangent * camera.aspect)
-              .addScaledVector(up, y * depth * tangent);
-            position.lerp(worldTarget, foreground);
-          }
-        }
         if (card.index >= 32 && travel >= .70 && time >= 13) {
           const initial = Math.floor((orbitAngle - openingCameraAngle + Math.PI) / tau);
           const current = Math.floor((phase - cameraAngle + Math.PI) / tau);
@@ -351,16 +346,19 @@ export function createPhotoRings(scene, { photos, textures, ornaments, tree }) {
         if (alpha < .005) continue;
         const aspect = Number.isFinite(Number(photo.aspect)) && photo.aspect > 0 ? Number(photo.aspect) : 1;
         const height = width / aspect * 1.055;
-        direction.set(position.x, 0, position.z).normalize().multiplyScalar(.65);
+        direction.set(position.x, 0, position.z).normalize();
+        if (card.ring === rings[0] && travel >= 1 && ringEmphasis > 0) {
+          const major = portrait ? 10 : 8;
+          const minor = treeRadius * (portrait ? 1.1 : card.ring.radius);
+          ellipseNormal.copy(ellipseForward).multiplyScalar(Math.cos(orbitAngle + card.ring.speed * radians * Math.max(0, time - 13)) / major)
+            .addScaledVector(ellipseSide, Math.sin(orbitAngle + card.ring.speed * radians * Math.max(0, time - 13)) / minor).normalize();
+          direction.lerp(ellipseNormal, ringEmphasis).normalize();
+        }
+        direction.multiplyScalar(.65);
         worldTarget.copy(camera.position).sub(position).normalize().multiplyScalar(.35);
         direction.add(worldTarget).normalize();
         faceMatrix.lookAt(direction, center, localUp);
         rotation.setFromRotationMatrix(faceMatrix);
-        rotation.slerp(camera.quaternion, foreground);
-        if (foreground > 0) {
-          flutter.setFromAxisAngle(rollAxis, .035 * Math.sin(time * 1.3 + card.index) * foreground);
-          rotation.multiply(flutter);
-        }
         rotation.slerp(camera.quaternion, captureProgress);
         const stabilizing = 1 - ease(Math.max(0, travel - .05) / .95);
         if (stabilizing > .001) {
@@ -372,8 +370,13 @@ export function createPhotoRings(scene, { photos, textures, ornaments, tree }) {
         eye.copy(position).applyMatrix4(camera.matrixWorldInverse);
         if (eye.z >= -.1) continue;
         const projectedSize = projectionScale * Math.max(width, height) / -eye.z;
-        const layer = foreground > .01 ? 'front' : front < .5 && travel >= 1 ? 'rear' : 'ring';
-        const atlases = layer === 'front' ? foregroundBatches : layer === 'rear' ? rearBatches : atlasBatches;
+        if (card.index >= permanentStart && time >= 26.5) {
+          screenPoint.copy(position).project(camera);
+          const bottom = (screenPoint.y + 1) * .5 - projectionScale * height / (-eye.z * pixelHeight * 2);
+          alpha *= 1 - .65 * ease((.22 - bottom) / .07) * ease((time - 26.5) / .5);
+        }
+        const layer = front < .5 && travel >= 1 ? 'rear' : 'ring';
+        const atlases = layer === 'rear' ? rearBatches : atlasBatches;
         let batch = atlases[photo.atlas];
         let tile;
         const larger = projectedSize > 180 && medium.get(photo.id);
@@ -382,12 +385,9 @@ export function createPhotoRings(scene, { photos, textures, ornaments, tree }) {
           batch = mediumBatches.get(mediumKey);
           if (!batch) {
             batch = makeBatch(larger, 1);
-            if (layer === 'front') {
-              batch.name = 'S0 foreground photo';
-              batch.renderOrder = 7;
-            } else if (layer === 'rear') {
+            if (layer === 'rear') {
               batch.name = 'S0 rear photo';
-              batch.renderOrder = 0;
+              batch.renderOrder = rearRenderOrder;
             }
             mediumBatches.set(mediumKey, batch);
             group.add(batch);
@@ -401,7 +401,9 @@ export function createPhotoRings(scene, { photos, textures, ornaments, tree }) {
         }
         add(batch, card, tile, alpha, blur, (time * .55 + card.index * .37) % 1.5 - .25, front * .45, width, height);
       }
-      for (const batch of [...atlasBatches, ...rearBatches, ...foregroundBatches, ...mediumBatches.values()]) {
+      for (const batch of [...atlasBatches, ...rearBatches, ...mediumBatches.values()]) {
+        batch.material.depthWrite = ringEmphasis > .001;
+        batch.material.uniforms.orderedDepth.value = ringEmphasis > .001 ? 1 : 0;
         if (!batch.count) continue;
         batch.instanceMatrix.needsUpdate = true;
         batch.geometry.attributes.tile.needsUpdate = true;
