@@ -13,6 +13,7 @@ function makeBackdrop(scene, seed) {
       time: { value: 0 },
       aspect: { value: 16 / 9 },
       focus: { value: 0 },
+      auroraPulse: { value: 0 },
     },
     depthTest: false,
     depthWrite: false,
@@ -24,7 +25,7 @@ function makeBackdrop(scene, seed) {
       }
     `,
     fragmentShader: `
-      uniform float time, aspect, focus;
+      uniform float time, aspect, focus, auroraPulse;
       varying vec2 vUv;
 
       float hash(vec2 p) {
@@ -71,7 +72,7 @@ function makeBackdrop(scene, seed) {
         light += vec3(.103, .012, .106) * violet * rightMask * (1.0 - .5 * teal) * folds;
         float lowerBlue = exp(-pow((uv.y - rightCurve + .071 + .018 * bend) * 23.0, 2.0));
         light += vec3(.004, .030, .088) * lowerBlue * rightMask * folds;
-        return light;
+        return light * (1.0 + auroraPulse);
       }
       void main() {
         vec2 uv = vUv;
@@ -213,17 +214,22 @@ function makeRipples(scene, random) {
   geometry.setAttribute('position', new BufferAttribute(positions, 3));
   geometry.setAttribute('particle', new BufferAttribute(particles, 3));
   const material = new ShaderMaterial({
-    uniforms: { time: { value: 0 }, pixelHeight: { value: 1080 } },
+    uniforms: {
+      time: { value: 0 }, pixelHeight: { value: 1080 },
+      beatRings: { value: 0 }, ringAges: { value: new Float32Array(ringCount) },
+    },
     blending: AdditiveBlending,
     transparent: true,
     depthWrite: false,
     vertexShader: `
       attribute vec3 particle;
-      uniform float time, pixelHeight;
+      uniform float time, pixelHeight, beatRings;
+      uniform vec4 ringAges;
       varying float opacity;
       void main() {
         float life = time - 2.1;
         float elapsed = mod(max(life, 0.0) + (3.0 - particle.x) * 2.5, 10.0);
+        if (beatRings > .5) elapsed = ringAges[int(particle.x)];
         float radius = 3.15 + elapsed * .48;
         vec3 p = vec3(position.x * radius, position.y + particle.y * .018, position.z * radius);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
@@ -257,8 +263,9 @@ export function createWorld(scene, { seed = 2026 } = {}) {
   const snow = [makeSnow(scene, 800, 0, random), makeSnow(scene, 300, 1, random), makeSnow(scene, 25, 2, random)];
   const ripples = makeRipples(scene, random);
   return {
-    update(time, camera, pixelHeight, focus = 0) {
+    update(time, camera, pixelHeight, focus, rhythm) {
       backdrop.uniforms.focus.value = focus;
+      backdrop.uniforms.auroraPulse.value = rhythm.aurora;
       backdrop.uniforms.time.value = time;
       backdrop.uniforms.aspect.value = camera.aspect;
       for (const material of snow) {
@@ -267,6 +274,8 @@ export function createWorld(scene, { seed = 2026 } = {}) {
       }
       ripples.uniforms.time.value = time;
       ripples.uniforms.pixelHeight.value = pixelHeight;
+      ripples.uniforms.beatRings.value = rhythm.ringAges ? 1 : 0;
+      if (rhythm.ringAges) ripples.uniforms.ringAges.value = rhythm.ringAges;
     },
   };
 }

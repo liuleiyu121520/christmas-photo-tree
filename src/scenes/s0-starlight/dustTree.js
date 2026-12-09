@@ -248,6 +248,7 @@ export function createDustTree(scene, tree, reflections, { photos, textures, see
     focusDepth: { value: 1 },
     focusDisc: { value: new Vector3() },
     focusAspect: { value: 16 / 9 },
+    glintPulse: { value: 0 },
   };
   function make(group, reflected) {
     const material = new ShaderMaterial({
@@ -257,7 +258,7 @@ export function createDustTree(scene, tree, reflections, { photos, textures, see
       vertexShader: `
         attribute vec3 photoColor, origin, timing;
         attribute vec4 grain;
-        uniform float instant, landing, resolutionHeight, focusAmount, focusDepth, focusAspect;
+        uniform float instant, landing, resolutionHeight, focusAmount, focusDepth, focusAspect, glintPulse;
         uniform vec3 focusDisc;
         varying vec3 ink;
         varying float opacity, softness;
@@ -294,6 +295,7 @@ export function createDustTree(scene, tree, reflections, { photos, textures, see
           ink = mix(shaded, frost, .35 + rim*.65);
           ink *= min(1., .76/max(.01,dot(ink,vec3(.2126,.7152,.0722))*min(1.,opacity)));
           ink += vec3(.61,.75,.97) * sparkle * (1.-focusAmount*.90);
+          ink *= 1. + glintPulse * isGlint * step(.95, grain.x);
           #ifdef ICE_MIRROR
             p.y *= -.34;
             p.x += sin(p.y*21.+instant*.60) * (.053 + abs(p.y)*.060);
@@ -379,7 +381,8 @@ export function createDustTree(scene, tree, reflections, { photos, textures, see
 
   return {
     count,
-    update(time, landing, height, camera, starWorld, focus) {
+    update(time, landing, height, camera, starWorld, focus, glintPulse) {
+      common.glintPulse.value = glintPulse;
       common.focusAmount.value = focus?.amount ?? 0;
       if (focus?.amount > 0) {
         const disc = common.focusDisc.value;

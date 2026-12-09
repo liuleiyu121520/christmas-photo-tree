@@ -3,6 +3,7 @@ import { MathUtils, Vector3 } from 'three';
 export const treeHeight = 8;
 export const treeRadius = 3.65;
 export const flightStart = 2.5;
+export const filmDuration = 22;
 export const tau = Math.PI * 2;
 export const unit = value => MathUtils.clamp(value, 0, 1);
 export const ease = value => {
@@ -13,6 +14,16 @@ export const orbit = (time, start) => {
   const x = Math.max(0, time - start);
   return x < .7 ? x * x / 1.4 : x - .35;
 };
+
+export function cameraTurn(time) {
+  return MathUtils.degToRad(4 * Math.max(0, Math.min(filmDuration, time) - 8)
+    + 5 * Math.max(0, time - filmDuration));
+}
+
+export function orbitResumeIntegral(elapsed) {
+  const progress = unit(elapsed / 1.5);
+  return 1.5 * progress ** 3 * (1 - .5 * progress) + Math.max(0, elapsed - 1.5);
+}
 
 export function spiral(progress, target) {
   const a = 1.18 - tau * 4.5 * progress;
@@ -70,10 +81,8 @@ export function createCameraPath(camera, portrait) {
     const build = ease((time - 2.05) / (landing - 2.05));
     const reverie = orbit(time, 8);
     const breath = Math.sin(reverie * tau / 6) * .020 * ease(reverie);
-    const ending = unit((time - 20.2) / .8);
-    const turnTime = time <= 20.2 ? time : 20.2 + .8 * (ending - .5 * ending ** 2);
-    const angle = -.35 + MathUtils.degToRad(40) * build
-      + MathUtils.degToRad(4) * orbit(turnTime, 8) + interactionAngle;
+    // Carry the original 1.4-degree lead-in in the build framing to preserve the 12s angle.
+    const angle = -.35 + MathUtils.degToRad(38.6) * build + cameraTurn(time) + interactionAngle;
     const base = portrait ? MathUtils.lerp(19.9, 28.25, build) : MathUtils.lerp(12.7, 17.55, build);
     const distance = base * (1 + breath) * zoom;
     const height = MathUtils.lerp(1.82, 2.22, build);

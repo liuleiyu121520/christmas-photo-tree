@@ -58,6 +58,9 @@ export function startSceneRecording(canvas, audioNode) {
     recorder.start(250);
     return {
       finished,
+      requestFrame() {
+        stream.getVideoTracks()[0]?.requestFrame?.();
+      },
       stop() {
         if (recorder.state !== 'inactive') recorder.stop();
         return finished;

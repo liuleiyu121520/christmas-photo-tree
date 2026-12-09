@@ -6,17 +6,19 @@ import { readParams } from '../../engine/params.js';
 import { createStage } from '../../engine/stage.js';
 import { createSceneTimeline } from '../../engine/timeline.js';
 import { showPhoto } from '../../engine/ui.js';
-import { createCameraPath, flight, orbit, power2, treeTime } from './camera.js';
+import { cameraTurn, createCameraPath, filmDuration as duration, flight, orbit, orbitResumeIntegral, power2, treeTime } from './camera.js';
 import { createCrystalStar } from './crystalStar.js';
 import { createDustTree } from './dustTree.js';
+import { createFireflies } from './fireflies.js';
+import { createMeteors } from './meteors.js';
 import { createOrnaments } from './ornaments.js';
 import { createOverlay } from './overlay.js';
 import { startSceneRecording } from './recording.js';
 import { createRibbon } from './ribbon.js';
+import { createRhythm } from './rhythm.js';
 import { createWorld } from './world.js';
 import './style.css';
 
-const duration = 22;
 const musicEntry = 2.1;
 const targetLanding = 7.6;
 const params = readParams();
@@ -25,21 +27,21 @@ const ratio = portrait ? '9:16' : '16:9';
 const interactive = !params.record && params.t === null;
 
 async function prepareMusic() {
-  if (!window.AudioContext && !window.webkitAudioContext) return { player: null, landing: targetLanding };
-  const player = await loadMusic();
+  const player = window.AudioContext || window.webkitAudioContext ? await loadMusic() : null;
+  const beats = player && !player.synthesized ? await player.getBeatTimes().catch(() => []) : [];
   let landing = targetLanding;
-  if (!player.synthesized) {
-    const beats = await player.getBeatTimes().catch(() => []);
+  if (beats.length) {
     const nearest = beats.map(beat => beat + musicEntry).sort((a, b) => Math.abs(a - targetLanding) - Math.abs(b - targetLanding))[0];
     if (Math.abs(nearest - targetLanding) <= .30) landing = nearest;
   }
-  return { player, landing };
+  return { player, landing, rhythmAt: createRhythm(musicEntry, landing, beats, player?.duration) };
 }
 
 function createInteraction(canvas, onPick) {
   const pointers = new Map();
   let angle = 0, zoom = 1, speed = 0, impulse = 0, zoomTarget = 1;
   let moved = false, previousMove = 0, locked = false;
+  let orbitOffset = 0, lastOrbitTime = 0, lastFrame, releasedAt;
 
   function constrain(value) {
     zoomTarget = MathUtils.clamp(value, .75, 1.25);
@@ -88,6 +90,7 @@ function createInteraction(canvas, onPick) {
   function release(event) {
     if (!pointers.delete(event.pointerId)) return;
     if (pointers.size || event.timeStamp - previousMove > 120) speed = 0;
+    if (!pointers.size && moved && !locked) releasedAt = event.timeStamp / 1000;
     if (!moved && event.type === 'pointerup') onPick(event);
   }
   canvas.addEventListener('pointerup', release);
@@ -101,7 +104,7 @@ function createInteraction(canvas, onPick) {
   }, { passive: false });
 
   return {
-    get angle() { return angle; },
+    get angle() { return angle + orbitOffset; },
     get zoom() { return zoom; },
     lock(value) {
       if (value && !locked) {
@@ -110,7 +113,17 @@ function createInteraction(canvas, onPick) {
       }
       locked = value;
     },
-    update(dt) {
+    update(dt, now, time) {
+      let auto = 1;
+      if (pointers.size && !locked) auto = 0;
+      else if (releasedAt !== undefined && lastFrame !== undefined && now > lastFrame) {
+        const restart = releasedAt + 3;
+        auto = (orbitResumeIntegral(now - restart) - orbitResumeIntegral(lastFrame - restart)) / (now - lastFrame);
+        if (lastFrame >= restart + 1.5) releasedAt = undefined;
+      }
+      orbitOffset -= (cameraTurn(time) - cameraTurn(lastOrbitTime)) * (1 - auto);
+      lastOrbitTime = time;
+      lastFrame = now;
       if (locked) return;
       angle += impulse;
       impulse = 0;
@@ -123,6 +136,8 @@ function createInteraction(canvas, onPick) {
     reset() {
       angle = speed = impulse = 0;
       zoom = zoomTarget = 1;
+      orbitOffset = lastOrbitTime = 0;
+      lastFrame = releasedAt = undefined;
     },
   };
 }
@@ -155,13 +170,15 @@ async function run() {
   const captionPass = new RenderPass(captions, camera);
   captionPass.clear = false;
   composer.insertPass(captionPass, 2);
-  const [assets, { player, landing }] = await Promise.all([
+  const [assets, { player, landing, rhythmAt }] = await Promise.all([
     loadPhotos(), prepareMusic(), overlay.ready,
   ]);
   const tree = new Group();
   const reflections = new Group();
   scene.add(tree, reflections);
   const world = createWorld(scene, { seed: params.seed });
+  const meteors = createMeteors(scene, { seed: params.seed });
+  const fireflies = createFireflies(scene, { seed: params.seed });
   const compact = navigator.userAgentData?.mobile ?? /Android|iPhone|iPad/.test(navigator.userAgent);
   const ornaments = createOrnaments(tree, { ...assets, seed: params.seed });
   const dust = createDustTree(scene, tree, reflections, {
@@ -246,13 +263,18 @@ async function run() {
     controls.classList.remove('s0-recording');
   }
 
-  async function finishRecording() {
+  async function finishRecording(afterFrame = false) {
     const session = captureSession;
     if (!session || captureClosing) return;
     captureClosing = true;
     if (!interactive || timeline.time() >= duration) player?.pause();
     if (!interactive) timeline.pause();
     try {
+      if (afterFrame) {
+        // The stage composites the 22s frame after this callback returns.
+        session.requestFrame();
+        await new Promise(resolve => requestAnimationFrame(resolve));
+      }
       await session.stop();
     } catch (error) {
       status.textContent = error.message;
@@ -321,9 +343,10 @@ async function run() {
     // A slow frame may skip a visual sample, but should never lengthen the recording.
     if (captureSession && !captureClosing) timeline.time(MathUtils.clamp(now - captureStart, 0, duration));
     const time = timeline.time();
-    if (time < duration) endedAt = undefined;
-    else endedAt ??= now;
-    const liveTime = interactive ? time + (endedAt === undefined ? 0 : now - endedAt) : time;
+    if (time < duration || captureSession) endedAt = undefined;
+    else if (interactive) endedAt ??= now;
+    const elapsedAfterEnd = endedAt === undefined ? 0 : now - endedAt;
+    const liveTime = time + elapsedAfterEnd;
     if (sound) {
       while (played < audioCues.length && time >= audioCues[played][0]) {
         void audioCues[played++][1]().catch(error => { status.textContent = error.message; });
@@ -342,7 +365,7 @@ async function run() {
     shotView.automatic = !manual;
     shotView.holdTime = manual ? Math.max(0, visitTime - 1.8) : Math.max(0, time - 16.5);
     interaction?.lock(manual || amount > .03);
-    interaction?.update(dt);
+    interaction?.update(dt, now, liveTime);
 
     tree.rotation.y = reflections.rotation.y = -.067 * orbit(treeTime(liveTime), landing);
     tree.updateWorldMatrix(true, false);
@@ -353,15 +376,19 @@ async function run() {
     const focus = shownItem ? shotView : null;
     flight(time, landing, spot);
     cameraPath(liveTime, landing, spot, interaction?.angle ?? 0, interaction?.zoom ?? 1, focus);
-    world.update(liveTime, camera, canvas.height, amount);
-    dust.update(liveTime, landing, canvas.height, camera, spot, focus);
+    const rhythm = rhythmAt(liveTime);
+    world.update(liveTime, camera, canvas.height, amount, rhythm);
+    meteors.update(liveTime, camera, canvas.height, amount);
+    dust.update(liveTime, landing, canvas.height, camera, spot, focus, rhythm.glint);
     const focusDepth = focus ? -focalEye.copy(focus.center).applyMatrix4(camera.matrixWorldInverse).z : 1;
+    fireflies.update(liveTime, landing, canvas.height, amount, focusDepth);
     ribbon.update(liveTime, landing, camera.aspect, amount, focusDepth);
     const impact = star.update(liveTime, landing, camera, spot, portrait);
     bloomPass.strength = .72 * (1 - .70 * amount) + .18 * impact;
-    ornaments.update(liveTime, shownItem, amount, !manual, focusDepth);
+    const memoryWave = elapsedAfterEnd >= 12 ? elapsedAfterEnd % 12 : -1;
+    ornaments.update(liveTime, shownItem, amount, !manual, focusDepth, memoryWave);
     overlay.update(time, manual ? amount : 0);
-    if (time >= duration && captureSession) void finishRecording();
+    if (time >= duration && captureSession) void finishRecording(true);
 
     if (meter) {
       from ??= now;

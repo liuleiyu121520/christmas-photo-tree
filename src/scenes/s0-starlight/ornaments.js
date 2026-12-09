@@ -13,14 +13,14 @@ const revealVertex = `
 `;
 
 function quadGeometry(items, includeTile = false) {
-  const positions = [], centers = [], appearance = [], colors = [], tiles = [], indices = [], photoIds = [];
+  const positions = [], centers = [], appearance = [], colors = [], tiles = [], indices = [], photoData = [];
   const corners = [[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]];
   items.forEach((item, index) => {
     for (const [x, y] of corners) {
       positions.push(x, y, 0);
       centers.push(...item.center);
       appearance.push(item.size, item.start, item.featured ? 1 : 0, item.memoryRank ?? -1);
-      photoIds.push(item.id ?? -1);
+      if (includeTile) photoData.push(item.id, item.waveRank);
       colors.push(...item.color);
       if (includeTile) tiles.push(...item.tile);
     }
@@ -31,9 +31,11 @@ function quadGeometry(items, includeTile = false) {
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
   geometry.setAttribute('center', new Float32BufferAttribute(centers, 3));
   geometry.setAttribute('appearance', new Float32BufferAttribute(appearance, 4));
-  geometry.setAttribute('photoId', new Float32BufferAttribute(photoIds, 1));
   geometry.setAttribute('ornamentColor', new Float32BufferAttribute(colors, 3));
-  if (includeTile) geometry.setAttribute('tile', new Float32BufferAttribute(tiles, 4));
+  if (includeTile) {
+    geometry.setAttribute('tile', new Float32BufferAttribute(tiles, 4));
+    geometry.setAttribute('photoData', new Float32BufferAttribute(photoData, 2));
+  }
   geometry.setIndex(new Uint16BufferAttribute(indices, 1));
   return geometry;
 }
@@ -62,24 +64,31 @@ function photoMaterial(texture) {
     uniforms: {
       image: { value: texture }, time: { value: 0 },
       selectedIndex: { value: -1 }, selectedMix: { value: 0 }, memories: { value: 1 },
+      memoryWave: { value: -1 },
       focus: { value: 0 }, focusDepth: { value: 0 },
     },
     transparent: true,
     depthWrite: false,
     vertexShader: quadVertex.replace('attribute vec3 center, ornamentColor;', `
       attribute vec3 center, ornamentColor;
-      attribute float photoId;
+      attribute vec2 photoData;
       attribute vec4 tile;
       varying vec4 vTile;
-      varying float vRank, vId;
-    `).replace('vColor = ornamentColor;', 'vColor = ornamentColor; vTile = tile; vRank = appearance.w; vId = photoId;')
+      varying float vRank, vId, vWaveRank;
+    `).replace('vColor = ornamentColor;', `
+      vColor = ornamentColor;
+      vTile = tile;
+      vRank = appearance.w;
+      vId = photoData.x;
+      vWaveRank = photoData.y;
+    `)
       .replace('eye.xy += position.xy * appearance.x', 'eye.xy += vec2(position.x, position.y * 1.18) * appearance.x'),
     fragmentShader: `
       uniform sampler2D image;
-      uniform float time, selectedIndex, selectedMix, memories;
+      uniform float time, selectedIndex, selectedMix, memories, memoryWave;
       varying vec2 vUv;
       varying vec3 vColor;
-      varying float vFeatured, vRank, vId, vDefocus;
+      varying float vFeatured, vRank, vId, vDefocus, vWaveRank;
       varying vec4 vTile;
       void main() {
         float visible = 1.0 - selectedMix * (1.0 - step(.5, abs(vId - selectedIndex)));
@@ -109,6 +118,8 @@ function photoMaterial(texture) {
           * (1.0 - smoothstep(.36, .42, elapsed)) * memories;
         vec3 glass = photograph * (.77 + .23 * sphere) * (1.0 + featured * .25 + pulse * .60);
         glass += vec3(.52, .69, .85) * rim * (.70 + featured * .20) + vec3(1.55) * highlight;
+        float waveProgress = clamp((memoryWave - vWaveRank * .05) / .3, 0.0, 1.0);
+        glass *= 1.0 + .40 * sin(waveProgress * 3.14159265);
         float edge = 1.0 - smoothstep(.91 - .42 * vDefocus, 1.0, radius);
         gl_FragColor = vec4(glass, visible * edge * mix(.96, .50, vDefocus));
       }
@@ -341,6 +352,8 @@ export function createOrnaments(group, { photos, textures, seed = 2026 }) {
     };
   });
   const hero = photoItems[0];
+  [...photoItems].sort((a, b) => a.center[1] - b.center[1])
+    .forEach((item, rank) => { item.waveRank = rank; });
   const focusPoint = new Vector3().fromArray(hero.center);
   const memorySequence = photoItems
     .filter(item => item !== hero && item.center[0] * .85 + item.center[2] * .53 > 0)
@@ -414,7 +427,7 @@ export function createOrnaments(group, { photos, textures, seed = 2026 }) {
     hero,
     ready,
     preparePhoto,
-    update(time, shotItem = null, focusAmount = 0, automatic = true, focusDepth = 0) {
+    update(time, shotItem = null, focusAmount = 0, automatic = true, focusDepth = 0, memoryWave = -1) {
       currentTime = time;
       for (const material of materials) {
         material.uniforms.time.value = time;
@@ -428,6 +441,7 @@ export function createOrnaments(group, { photos, textures, seed = 2026 }) {
         material.uniforms.selectedIndex.value = selected.id;
         material.uniforms.selectedMix.value = displayed;
         material.uniforms.memories.value = automatic ? 1 : 0;
+        material.uniforms.memoryWave.value = memoryWave;
       }
       focusedPhoto.visible = displayed > 0;
       if (focusedPhoto.visible) {
