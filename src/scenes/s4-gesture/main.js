@@ -111,14 +111,15 @@ async function run() {
     return field.raycast(rect.left + x * rect.width, rect.top + y * rect.height, camera, canvas);
   }
   const now = () => performance.now() / 1000;
-  const director = createDirector({
+  const newDirector = () => createDirector({
     aspect: () => camera.aspect, origin: now(),
     pick: (point, exact) => exact ? hit(point) : closest(point.x, point.y, field.positions),
     takePhoto: serial => magic.snapshot(controls?.video, serial),
   });
+  let director = newDirector();
 
   let tileIndex = null, lastIndex = null, lastDim = 1;
-  let capturing = false, capturePending = false, player, musicRequest;
+  let capturing = false, capturePending = false, player, musicRequest, finishRecording;
   let monitor = null, shellSound = false;
   // The recorder gets the full mix even when the shell's speaker is muted.
   function routeAudioForCapture() {
@@ -162,48 +163,64 @@ async function run() {
   const controls = scriptedPage ? null : createGestureControls({
     stage, unlock,
     onAction: (id, point, phase, value) => director.action(id, point, phase, value, now()),
-    onPointer: point => director.rotate(point.x, now()), onCamera: director.camera,
+    onPointer: point => director.rotate(point.x, now()), onCamera: sample => director.camera(sample),
     isPhoto: p => hit(p) !== null,
   });
   const ui = createUI({
     stage, count, params,
-    async onRecord() {
+    onReplay() {
+      if (capturePending || capturing) return;
+      director = newDirector();
+      previousCue = undefined;
+      timeline.restart();
+      if (player && (shellSound || musicRequest)) void player.play(0).catch(() => {});
+    },
+    async onRecord(signal) {
       if (capturePending || capturing) return;
       capturePending = true;
-      ui.recordButton.disabled = true;
       let started = false;
       try {
         player ??= await loadMusic();
+        if (signal.aborted) return;
         await player.context.resume();
+        if (signal.aborted) return;
         routeAudioForCapture();
         startRecording({ canvas, audioNode: player.audioNode });
         started = true;
-        await player.play(0);
         previousCue = null;
         capturing = true;
+        ui.setRecording(true);
         controls?.setCapturing(true);
         viewport.classList.add('is-capturing');
         timeline.restart();
-      } catch (error) {
-        if (started) await stopRecording().catch(() => {});
-        finishCaptureAudio();
-        ui.recordButton.disabled = false;
-        throw error;
+        await player.play(0);
+        await new Promise(resolve => {
+          const finish = () => {
+            signal.removeEventListener('abort', finish);
+            finishRecording = undefined;
+            resolve();
+          };
+          finishRecording = finish;
+          signal.addEventListener('abort', finish, { once: true });
+          if (signal.aborted) finish();
+        });
       } finally {
-        capturePending = false;
+        try {
+          if (started) await stopRecording();
+        } finally {
+          capturing = false;
+          controls?.setCapturing(false);
+          viewport.classList.remove('is-capturing');
+          finishCaptureAudio();
+          ui.setRecording(false);
+          capturePending = false;
+        }
       }
     },
   });
   timeline.eventCallback('onComplete', () => {
     if (params.record || capturing) player?.pause();
-    if (!capturing) return;
-    stopRecording().catch(error => { ui.status.textContent = error.message; }).finally(() => {
-      capturing = false;
-      finishCaptureAudio();
-      controls?.setCapturing(false);
-      viewport.classList.remove('is-capturing');
-      ui.recordButton.disabled = false;
-    });
+    if (capturing) finishRecording?.();
   });
 
   function displayGrab(selected, progress, focus) {

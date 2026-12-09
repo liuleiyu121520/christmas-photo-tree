@@ -13,13 +13,17 @@ body.scene-page {
   color: #eef5ff;
 }
 .stage {
-  width: min(100vw, calc(100dvh * var(--ratio)));
-  height: min(100dvh, calc(100vw / var(--ratio)));
+  width: 100%;
+  height: 100dvh;
   position: relative;
   overflow: clip;
   isolation: isolate;
   container-type: size;
   background: #05070f;
+}
+.stage-fixed-ratio {
+  width: min(100vw, calc(100dvh * var(--ratio)));
+  height: min(100dvh, calc(100vw / var(--ratio)));
 }
 .stage > canvas { width: 100%; height: 100%; display: block; }
 .stage-message {

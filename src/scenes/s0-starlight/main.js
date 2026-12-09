@@ -6,6 +6,7 @@ import { loadPhotos } from '../../engine/loadPhotos.js';
 import { readParams } from '../../engine/params.js';
 import { createStage } from '../../engine/stage.js';
 import { createSceneTimeline } from '../../engine/timeline.js';
+import { createUI } from '../../engine/ui.js';
 import { createCameraPath, ease, filmDuration as duration, flight, glideRange, greetingReturn, maxAimHeight, minAimHeight, orbit, power2, treeTime } from './camera.js';
 import { createCrystalStar } from './crystalStar.js';
 import { createDustTree } from './dustTree.js';
@@ -39,15 +40,6 @@ async function prepareMusic() {
     if (Math.abs(nearest - targetLanding) <= .30) landing = nearest;
   }
   return { player, landing, rhythmAt: createRhythm(musicEntry, landing, beats, player?.duration) };
-}
-
-function button(parent, text, className = '') {
-  const control = document.createElement('button');
-  control.type = 'button';
-  control.textContent = text;
-  control.className = className;
-  parent.append(control);
-  return control;
 }
 
 const photoNumber = photo => String(photo.id + 1).padStart(3, '0');
@@ -229,17 +221,21 @@ async function run() {
     [1.6, playChime],
     [musicEntry, () => player.play(0)],
   ];
-  const controls = document.createElement('div');
-  controls.className = 'stage-controls';
-  const status = document.createElement('p');
-  status.className = 'stage-status';
-  status.setAttribute('role', 'status');
-  let recordButton;
-  if (params.t === null) {
-    viewport.append(controls, status);
-    recordButton = button(controls, '录制视频');
-    recordButton.addEventListener('click', () => captureSession ? finishRecording() : restart({ capture: true }));
-  }
+  const ui = createUI({
+    stage, params: { ...params, debug: false },
+    onReplay: () => restart(),
+    async onRecord(signal) {
+      await restart({ capture: true });
+      const session = captureSession;
+      if (!session) return;
+      const stop = () => { void finishRecording(); };
+      signal.addEventListener('abort', stop, { once: true });
+      if (signal.aborted) stop();
+      try { await session.finished; }
+      finally { signal.removeEventListener('abort', stop); }
+    },
+  });
+  const { status } = ui;
 
   function closePhotoVisit(resume) {
     const previous = clickShot;
@@ -313,8 +309,7 @@ async function run() {
 
   function clearRecording() {
     captureSession = undefined;
-    recordButton.textContent = '录制视频';
-    controls.classList.remove('s0-recording');
+    ui.setRecording(false);
   }
 
   async function finishRecording(afterFrame = false) {
@@ -377,8 +372,7 @@ async function run() {
             if (interactive) timeline.play();
           }
         });
-        recordButton.textContent = '结束录制';
-        controls.classList.add('s0-recording');
+        ui.setRecording(true);
       } else {
         timeline.play(0);
         if (sound) photoAudio?.play(0);
@@ -391,11 +385,6 @@ async function run() {
       captureArmed = false;
       viewport.classList.toggle('can-orbit', orbitEnabled());
     }
-  }
-
-  if (interactive && params.t === null) {
-    const replay = button(controls, '重播', 's0-replay');
-    replay.addEventListener('click', () => restart());
   }
 
   let meter, count = 0, from;

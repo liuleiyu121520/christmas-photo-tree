@@ -73,7 +73,8 @@ async function run() {
   const timeline = createSceneTimeline({ duration });
   const foley = createClockAudio();
   let player, soundEnabled = false, audioVersion = 0;
-  let recording = false, preparing = false, recordingReturn, controls, loopStarted, loopElapsed = 0;
+  let recording = false, preparing = false, finishingRecording = false;
+  let recordingReturn, recordingFinished, controls, loopStarted, loopElapsed = 0;
   function pauseAudio() {
     audioVersion++;
     foley.stop();
@@ -100,7 +101,7 @@ async function run() {
     const old = recordingReturn;
     recording = preparing = false;
     viewport.classList.remove('is-capturing');
-    ui.recordButton.disabled = false;
+    ui.setRecording(false);
     if (!old) return;
     player?.setVolume(old.volume);
     timeline.pause(old.time, true);
@@ -108,15 +109,44 @@ async function run() {
     if (soundEnabled) resumeAudio();
     recordingReturn = undefined;
   }
+  async function finishRecording(afterFrame = false) {
+    if (!recording || finishingRecording) return;
+    finishingRecording = true;
+    try {
+      if (afterFrame) await afterPaint();
+      pauseAudio();
+      await stopRecording();
+    } catch (error) {
+      ui.status.textContent = error.message;
+    } finally {
+      restorePlayback();
+      finishingRecording = false;
+      recordingFinished?.();
+      recordingFinished = undefined;
+    }
+  }
   const ui = createUI({
     stage, params, count: clock.leafCount + calendar.ordered.length,
-    async onRecord() {
+    onReplay() {
+      if (recording || preparing) return;
+      controls?.cancel();
+      pauseAudio();
+      timeline.play(0);
+      if (soundEnabled) resumeAudio();
+    },
+    async onRecord(signal) {
       if (recording || preparing) return;
       preparing = true;
-      ui.recordButton.disabled = true;
+      const stop = () => { void finishRecording(); };
+      const onRecorderError = event => {
+        ui.status.textContent = event.error?.message ?? '视频编码失败。';
+        void finishRecording();
+      };
+      let mediaRecorder;
       try {
         player ??= await loadMusic();
         await player.context.resume();
+        if (signal.aborted) return;
         controls?.cancel();
         recordingReturn = { time: timeline.time(), volume: player.audioNode.gain.value };
         pauseAudio();
@@ -125,15 +155,30 @@ async function run() {
         viewport.classList.add('is-capturing');
         timeline.pause(0, true);
         await afterPaint();
-        startRecording({ canvas, audioNode: player.audioNode });
-        timeline.play(0);
-        await playAudio();
+        if (signal.aborted) {
+          restorePlayback();
+          return;
+        }
+        mediaRecorder = startRecording({ canvas, audioNode: player.audioNode });
+        mediaRecorder.addEventListener('error', onRecorderError, { once: true });
+        preparing = false;
+        ui.setRecording(true);
+        const finished = new Promise(resolve => { recordingFinished = resolve; });
+        signal.addEventListener('abort', stop, { once: true });
+        if (signal.aborted) stop();
+        else {
+          timeline.play(0);
+          await playAudio();
+        }
+        await finished;
       } catch (error) {
         pauseAudio();
-        if (recording) await stopRecording();
-        restorePlayback();
+        if (recording) await finishRecording();
+        else restorePlayback();
         throw error;
       } finally {
+        mediaRecorder?.removeEventListener('error', onRecorderError);
+        signal.removeEventListener('abort', stop);
         preparing = false;
       }
     },
@@ -143,11 +188,7 @@ async function run() {
       if (!interact) pauseAudio();
       return;
     }
-    await afterPaint();
-    pauseAudio();
-    try { await stopRecording(); }
-    catch (error) { ui.status.textContent = error.message; }
-    finally { restorePlayback(); }
+    await finishRecording(true);
   });
 
   if (interact) {
@@ -161,13 +202,16 @@ async function run() {
     const syncLabel = () => {
       if (!soundButton) return;
       soundButton.textContent = soundEnabled ? '静音' : '开启声音';
+      soundButton.setAttribute('aria-label', soundButton.textContent);
+      soundButton.dataset.tooltip = soundButton.textContent;
       soundButton.setAttribute('aria-pressed', String(soundEnabled));
     };
     if (interact) {
       soundButton = document.createElement('button');
       soundButton.type = 'button';
+      soundButton.className = 'helix-sound ui-pill';
       syncLabel();
-      ui.controls.append(soundButton);
+      viewport.append(soundButton);
       soundButton.addEventListener('click', async () => {
         await setSound(!soundEnabled, await music);
         syncLabel();

@@ -10,10 +10,12 @@ export function createStage({
   ratio = readParams().ratio, background = '#05070f',
   bloom: { strength = 1, radius = .57, threshold = .8 } = {},
 } = {}) {
+  const params = readParams();
   const dimensions = typeof ratio === 'string' ? ratio.split(':').map(Number) : [ratio, 1];
   const aspect = dimensions[0] / dimensions[1];
   const viewport = document.createElement('main');
   viewport.className = 'stage';
+  viewport.classList.toggle('stage-fixed-ratio', params.record);
   viewport.style.setProperty('--ratio', aspect);
   document.body.classList.add('scene-page');
   document.body.append(viewport);
@@ -48,7 +50,6 @@ export function createStage({
   resize();
 
   const callbacks = new Set();
-  const params = readParams();
   let last;
   let first = true;
   function frame(now) {

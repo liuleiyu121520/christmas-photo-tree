@@ -24,7 +24,7 @@ export function rideTime(progress) {
 
 export function createRideControls({ viewport, canvas, timeline, months, calendar, camera, ui, hero, captions, enabled, pauseAudio, resumeAudio }) {
   const bar = document.createElement('div');
-  bar.className = 'helix-scrubber';
+  bar.className = 'helix-scrubber ui-glass';
   bar.hidden = true;
   const slider = document.createElement('input');
   slider.type = 'range';
@@ -37,8 +37,10 @@ export function createRideControls({ viewport, canvas, timeline, months, calenda
   const buttons = months.map(month => {
     const button = document.createElement('button');
     button.type = 'button';
+    button.className = 'ui-pill ui-tooltip-top';
     button.textContent = String(month.number);
     button.setAttribute('aria-label', `跳到 ${month.number} 月`);
+    button.dataset.tooltip = `跳到 ${month.number} 月`;
     button.addEventListener('click', () => jump(month.progress, true));
     ticks.append(button);
     return button;

@@ -1,7 +1,13 @@
+:root {
+  --ui-accent: #86d3ea;
+  --ui-panel: #0a1d2d;
+  --ui-text: #e6f8fa;
+}
+
 .gesture .stage-controls { z-index: 6; }
 .gesture .stage-debug { z-index: 7; }
-.gesture.is-capturing :is(.stage-controls, .stage-debug, .stage-status) { visibility: hidden; }
-.gesture .stage-status { z-index: 6; bottom: 10rem; }
+.gesture.is-capturing :is(.stage-debug, .stage-status) { visibility: hidden; }
+.gesture .stage-status { z-index: 6; bottom: 13rem; }
 .gesture > canvas { touch-action: none; }
 
 .gesture-interface {
@@ -9,192 +15,190 @@
   inset: 0;
   z-index: 4;
   pointer-events: none;
-  color: #e8f8ff;
+  color: var(--ui-text);
+  font: 500 13px/1.3 "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
+  letter-spacing: .04em;
 }
 .gesture-interface-hidden { visibility: hidden; }
 .gesture-interface [hidden] { display: none !important; }
 .gesture-interface button {
-  font: inherit;
+  pointer-events: auto;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 .gesture-interface button:focus-visible {
-  outline: 2px solid #c1efff;
+  outline: 2px solid var(--ui-accent);
   outline-offset: 2px;
 }
-.gesture-camera {
-  position: absolute;
-  top: max(3.45rem, calc(env(safe-area-inset-top) + 2.7rem));
-  right: max(.8rem, env(safe-area-inset-right));
-  display: grid;
-  justify-items: end;
-  text-align: right;
+.gesture-interface svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
-.gesture-camera-start,
-.gesture-preview-show {
-  border: 1px solid #b8ebf96b;
-  border-radius: 2rem;
-  background: #0a1d2db8;
-  color: #e7faff;
-  box-shadow: inset 0 1px 0 #ffffff1a, 0 4px 22px #0004;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+
+.gesture-instructions {
+  position: absolute;
+  bottom: max(24px, env(safe-area-inset-bottom));
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 999px;
+  transform: translateX(-50%);
   pointer-events: auto;
 }
-.gesture-camera-start {
-  padding: .55rem .9rem;
-  font-size: .78rem !important;
-  line-height: 1.2;
+.gesture-list {
+  display: grid;
+  grid-template-columns: repeat(8, 40px);
+  gap: 4px;
+}
+.gesture-list .gesture-choice {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+}
+.gesture-choice svg { width: 18px; height: 18px; stroke-width: 1.6; }
+.gesture-choice.active {
+  color: var(--ui-text);
+  border-color: color-mix(in srgb, var(--ui-accent) 70%, transparent);
+  background: color-mix(in srgb, var(--ui-accent) 16%, var(--ui-panel));
+  box-shadow: inset 0 1px 0 #ffffff14, 0 0 16px color-mix(in srgb, var(--ui-accent) 38%, transparent);
+}
+.gesture-choice.active::before {
+  content: attr(data-gesture-name);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 10px);
+  padding: 5px 9px;
+  border: 1px solid color-mix(in srgb, var(--ui-accent) 22%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ui-panel) 80%, transparent);
+  color: var(--ui-text);
+  font-size: 12px;
   white-space: nowrap;
+  opacity: var(--gesture-label-opacity, 0);
+  transform: translateX(-50%);
+  pointer-events: none;
+  box-shadow: inset 0 1px 0 #ffffff14, 0 6px 24px #0005;
+  backdrop-filter: blur(14px) saturate(140%);
 }
-.gesture-camera-start:hover,
-.gesture-preview-show:hover { background: #21516bd9; }
+.gesture-choice:hover::before, .gesture-choice:focus-visible::before { opacity: 0; }
+.gesture-separator {
+  width: 1px;
+  align-self: stretch;
+  margin: 5px 0;
+  background: color-mix(in srgb, var(--ui-accent) 22%, transparent);
+}
+.gesture-camera-start {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 15px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: var(--ui-text);
+  background: linear-gradient(color-mix(in srgb, var(--ui-panel) 62%, transparent), color-mix(in srgb, var(--ui-panel) 62%, transparent)) padding-box,
+    linear-gradient(120deg, color-mix(in srgb, var(--ui-accent) 75%, transparent), color-mix(in srgb, var(--ui-accent) 25%, transparent)) border-box;
+  white-space: nowrap;
+  animation: gesture-breathe 4s ease-in-out infinite;
+}
+.gesture-camera-start:hover {
+  border-color: color-mix(in srgb, var(--ui-accent) 55%, transparent);
+}
+.gesture-camera-start.is-camera-active { animation: none; }
 .gesture-camera-start:disabled { cursor: wait; opacity: .7; }
-.gesture-camera-note,
-.gesture-camera-message {
-  margin: .35rem .2rem 0;
-  font-size: .61rem;
-  line-height: 1.35;
-  text-shadow: 0 1px 5px #000d;
+@keyframes gesture-breathe {
+  0%, 100% { box-shadow: inset 0 1px 0 #ffffff14, 0 0 8px color-mix(in srgb, var(--ui-accent) 8%, transparent); }
+  50% { box-shadow: inset 0 1px 0 #ffffff14, 0 0 18px color-mix(in srgb, var(--ui-accent) 22%, transparent); }
 }
-.gesture-camera-note { color: #bbd3dd; }
-.gesture-camera-message { color: #ffe1a4; }
-.gesture-preview-show {
-  margin-top: .4rem;
-  padding: .3rem .65rem;
-  font-size: .65rem !important;
+
+.gesture-camera-message {
+  position: absolute;
+  left: 50%;
+  bottom: max(96px, calc(env(safe-area-inset-bottom) + 72px));
+  margin: 0;
+  color: #ffe1a4;
+  font-size: 12px;
+  white-space: nowrap;
+  text-shadow: 0 1px 5px #000d;
+  transform: translateX(-50%);
 }
 .gesture-preview {
   position: absolute;
-  right: max(.8rem, env(safe-area-inset-right));
-  bottom: max(.8rem, env(safe-area-inset-bottom));
-  width: min(120px, 34cqw);
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(24px, env(safe-area-inset-bottom));
+  width: min(144px, 34cqw);
   aspect-ratio: 3 / 2;
-  overflow: hidden;
-  padding: 0;
-  border: 1px solid #a5e7ff8c;
-  border-radius: .65rem;
-  background: #071725e8;
-  box-shadow: 0 .35rem 1.4rem #0008;
+  overflow: visible;
+  border-radius: 14px;
   pointer-events: auto;
 }
-.gesture-preview video,
-.gesture-preview canvas {
+.gesture-preview video, .gesture-preview canvas {
   position: absolute;
   inset: 0;
   display: block;
   width: 100%;
   height: 100%;
+  border-radius: 14px;
 }
 .gesture-preview video { object-fit: cover; transform: scaleX(-1); }
-.gesture-preview span {
+.gesture-preview .gesture-preview-hide {
   position: absolute;
-  right: .22rem;
-  bottom: .2rem;
-  padding: .12rem .28rem;
-  border-radius: .25rem;
-  background: #061523a8;
-  color: #e8faff;
-  font-size: .55rem;
-  line-height: 1.3;
+  top: 5px;
+  left: 5px;
+  z-index: 1;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+.gesture-preview-hide svg { width: 15px; height: 15px; }
+.gesture-preview-show {
+  position: absolute;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(24px, env(safe-area-inset-bottom));
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
 }
 .gesture-toast {
   position: absolute;
-  top: max(7rem, calc(env(safe-area-inset-top) + 6.2rem));
+  top: max(88px, calc(env(safe-area-inset-top) + 76px));
   left: 50%;
-  color: #f4fdff;
-  font-size: clamp(.95rem, 2.3cqw, 1.3rem);
-  font-weight: 600;
-  letter-spacing: .08em;
-  white-space: nowrap;
-  text-shadow: 0 0 12px #a6eaff, 0 2px 10px #061421;
-  opacity: 0;
-}
-.gesture-instructions {
-  position: absolute;
-  left: max(.8rem, env(safe-area-inset-left));
-  bottom: max(.8rem, env(safe-area-inset-bottom));
-}
-.gesture-list {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: .25rem;
-  width: min(21rem, calc(100cqw - 1.6rem));
-}
-.gesture-interface.has-preview .gesture-list { width: min(21rem, calc(100cqw - 9.2rem)); }
-.gesture-list button {
   display: flex;
   align-items: center;
-  gap: .2rem;
-  min-width: 0;
-  min-height: 2.65rem;
-  padding: .23rem .28rem;
-  border: 1px solid #b1dcf238;
-  border-radius: .55rem;
-  background: #081a29b8;
-  color: #b5d4e0;
-  text-align: left;
-  box-shadow: inset 0 1px 0 #fff0, 0 4px 18px #0003;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  pointer-events: auto;
-  transition: border-color .18s, color .18s, background .18s, box-shadow .18s;
-}
-.gesture-list button:hover,
-.gesture-list button.active {
-  border-color: #bdefffcc;
-  background: #225b78c9;
-  color: #f3fcff;
-  box-shadow: inset 0 1px 0 #ffffff1a, 0 0 1rem #74d3fa38;
-}
-.gesture-list svg {
-  flex: 0 0 auto;
-  width: 1.28rem;
-  height: 1.45rem;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.25;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.gesture-list span { display: grid; min-width: 0; gap: .12rem; }
-.gesture-list strong {
-  overflow: hidden;
-  font-size: .65rem;
-  font-weight: 550;
-  line-height: 1.1;
+  gap: 6px;
+  min-height: 32px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  color: var(--ui-text);
   white-space: nowrap;
+  opacity: 0;
 }
-.gesture-list small {
-  overflow: hidden;
-  color: #b0c9d3;
-  font-size: .54rem;
-  line-height: 1.1;
-  white-space: nowrap;
-}
-/* The parent shell occupies the top center in portrait. Keep both sets of
-   scene buttons in the next row so taps reach the intended iframe control. */
-@container (max-width: 620px) {
-  .gesture-embedded .stage-controls, .gesture-embedded .gesture-camera {
-    top: max(4.25rem, calc(env(safe-area-inset-top) + 3.7rem));
+.gesture-toast svg { width: 19px; height: 21px; }
+
+@container (max-width: 639px) {
+  .gesture-instructions {
+    width: min(248px, calc(100cqw - 32px));
+    box-sizing: border-box;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 14px;
   }
-  .gesture-embedded .stage-controls { left: .8rem; right: auto; }
-  .gesture-embedded .gesture-toast { top: 8.1rem; }
-}
-@container (max-width: 450px) {
-  .gesture-list { width: min(18rem, calc(100cqw - 1.6rem)); }
-  .gesture-interface.has-preview .gesture-list { width: calc(100cqw - 9.2rem); }
-  .gesture-list button { flex-direction: column; justify-content: center; gap: .08rem; min-height: 3.2rem; text-align: center; }
-  .gesture-list span { justify-items: center; }
-  .gesture-list svg { width: 1.15rem; height: 1.25rem; }
-  .gesture-list strong { font-size: .57rem; }
-  .gesture-list small { font-size: .48rem; }
-}
-@media (max-height: 500px) {
-  .gesture-camera { top: 3.05rem; }
-  .gesture-toast { top: 5.3rem; }
-  .gesture-list button { min-height: 2.3rem; }
+  .gesture-list { grid-template-columns: repeat(4, 40px); }
+  .gesture-separator { width: 100%; height: 1px; margin: 0; }
+  .gesture-camera-start { width: 100%; }
+  .gesture-camera-message { bottom: max(184px, calc(env(safe-area-inset-bottom) + 160px)); }
+  .gesture-preview, .gesture-preview-show { bottom: max(190px, calc(env(safe-area-inset-bottom) + 166px)); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .gesture-list button { transition: none; }
+  .gesture-camera-start { animation: none; }
+  .gesture-interface button { transition: none; }
 }
