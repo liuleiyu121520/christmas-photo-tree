@@ -1,0 +1,309 @@
+import { ACESFilmicToneMapping, Group, MathUtils, Raycaster, Scene, Vector2, Vector3 } from 'three';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { loadMusic, playChime } from '../../engine/audio.js';
+import { loadPhotos } from '../../engine/loadPhotos.js';
+import { readParams } from '../../engine/params.js';
+import { createStage } from '../../engine/stage.js';
+import { createSceneTimeline } from '../../engine/timeline.js';
+import { showPhoto } from '../../engine/ui.js';
+import { createCameraPath, flight, orbit } from './camera.js';
+import { createCrystalStar } from './crystalStar.js';
+import { createDustTree } from './dustTree.js';
+import { createOrnaments } from './ornaments.js';
+import { createOverlay } from './overlay.js';
+import { startSceneRecording } from './recording.js';
+import { createRibbon } from './ribbon.js';
+import { createWorld } from './world.js';
+import './style.css';
+
+const duration = 20;
+const musicEntry = 2.1;
+const targetLanding = 7.6;
+const params = readParams();
+const portrait = new URLSearchParams(location.search).get('ratio') === '9:16';
+const ratio = portrait ? '9:16' : '16:9';
+const interactive = !params.record && params.t === null;
+
+async function prepareMusic() {
+  if (!window.AudioContext && !window.webkitAudioContext) return { player: null, landing: targetLanding };
+  const player = await loadMusic();
+  let landing = targetLanding;
+  if (!player.synthesized) {
+    const beats = await player.getBeatTimes().catch(() => []);
+    const nearest = beats.map(beat => beat + musicEntry).sort((a, b) => Math.abs(a - targetLanding) - Math.abs(b - targetLanding))[0];
+    if (Math.abs(nearest - targetLanding) <= .30) landing = nearest;
+  }
+  return { player, landing };
+}
+
+function createInteraction(canvas, onPick) {
+  const pointers = new Map();
+  let angle = 0, zoom = 1, speed = 0, impulse = 0, zoomTarget = 1;
+  let moved = false, previousMove = 0;
+
+  function constrain(value) {
+    zoomTarget = MathUtils.clamp(value, .75, 1.25);
+  }
+  function span() {
+    const [a, b] = pointers.values();
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  }
+  canvas.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    if (pointers.size === 0) {
+      moved = false;
+      impulse = 0;
+      previousMove = event.timeStamp;
+    } else {
+      moved = true;
+    }
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY });
+    canvas.setPointerCapture(event.pointerId);
+    speed = 0;
+  });
+  canvas.addEventListener('pointermove', event => {
+    const point = pointers.get(event.pointerId);
+    if (!point) return;
+    const px = event.clientX - point.x;
+    const before = pointers.size > 1 ? span() : 0;
+    point.x = event.clientX;
+    point.y = event.clientY;
+    if (pointers.size > 1) {
+      const distance = span();
+      if (before > 0 && distance > 0) constrain(zoomTarget * before / distance);
+    } else {
+      if (!moved && Math.hypot(point.x - point.startX, point.y - point.startY) > 4) moved = true;
+      if (moved) {
+        const delta = -px * .006;
+        impulse += delta;
+        speed = MathUtils.clamp(delta * 1000 / Math.max(12, event.timeStamp - previousMove), -4, 4);
+      }
+    }
+    previousMove = event.timeStamp;
+  });
+  function release(event) {
+    if (!pointers.delete(event.pointerId)) return;
+    if (pointers.size || event.timeStamp - previousMove > 120) speed = 0;
+    if (!moved && event.type === 'pointerup') onPick(event);
+  }
+  canvas.addEventListener('pointerup', release);
+  canvas.addEventListener('pointercancel', release);
+  canvas.addEventListener('lostpointercapture', release);
+  canvas.addEventListener('wheel', event => {
+    event.preventDefault();
+    const units = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? canvas.clientHeight : 1;
+    constrain(zoomTarget * Math.exp(event.deltaY * units * .0013));
+  }, { passive: false });
+
+  return {
+    get angle() { return angle; },
+    get zoom() { return zoom; },
+    update(dt) {
+      angle += impulse;
+      impulse = 0;
+      if (!pointers.size) {
+        angle += speed * dt;
+        speed *= Math.exp(-5.8 * dt);
+      }
+      zoom = MathUtils.damp(zoom, zoomTarget, 10, dt);
+    },
+    reset() {
+      angle = speed = impulse = 0;
+      zoom = zoomTarget = 1;
+    },
+  };
+}
+
+function button(parent, text, className = '') {
+  const control = document.createElement('button');
+  control.type = 'button';
+  control.textContent = text;
+  control.className = className;
+  parent.append(control);
+  return control;
+}
+
+async function run() {
+  const stage = createStage({ ratio, background: '#070d1c', bloom: { threshold: .8, radius: .39, strength: .72 } });
+  const { scene, camera, renderer, viewport, composer, bloomPass } = stage;
+  const canvas = renderer.domElement;
+  canvas.setAttribute('aria-label', '星光绘树 · 圣诞样片');
+  viewport.classList.add('s0-starlight');
+  viewport.classList.toggle('can-orbit', interactive);
+  renderer.toneMapping = ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.0;
+
+  const loading = document.createElement('p');
+  loading.className = 'stage-message';
+  loading.textContent = '正在准备照片…';
+  viewport.append(loading);
+  const captions = new Scene();
+  const overlay = createOverlay(captions, { ...params, portrait });
+  const captionPass = new RenderPass(captions, camera);
+  captionPass.clear = false;
+  composer.insertPass(captionPass, 2);
+  const [assets, { player, landing }] = await Promise.all([
+    loadPhotos(), prepareMusic(), overlay.ready,
+  ]);
+  const tree = new Group();
+  const reflections = new Group();
+  scene.add(tree, reflections);
+  const world = createWorld(scene, { seed: params.seed });
+  const compact = navigator.userAgentData?.mobile ?? /Android|iPhone|iPad/.test(navigator.userAgent);
+  const dust = createDustTree(scene, tree, reflections, { ...assets, seed: params.seed, compact });
+  const ribbon = createRibbon(tree, reflections);
+  const star = createCrystalStar(scene);
+  const ornaments = createOrnaments(tree, { ...assets, seed: params.seed });
+  const cameraPath = createCameraPath(camera, portrait);
+  const timeline = createSceneTimeline({ duration });
+  const spot = new Vector3();
+  const ray = new Raycaster();
+  const cursor = new Vector2();
+  const interaction = interactive ? createInteraction(canvas, event => {
+    const bounds = canvas.getBoundingClientRect();
+    cursor.set(2 * (event.clientX - bounds.left) / bounds.width - 1, 1 - 2 * (event.clientY - bounds.top) / bounds.height);
+    ray.setFromCamera(cursor, camera);
+    const photo = ornaments.pick(ray);
+    // Let the pointer's click finish before the new dialog installs its light-dismiss behavior.
+    if (photo) requestAnimationFrame(() => showPhoto(photo, viewport));
+    else if (!sound) void restart();
+  }) : null;
+
+  let sound = false, captureSession, captureStart, played = 0, endedAt, arming = false, captureClosing = false;
+  const audioCues = [
+    [.8, playChime],
+    [1.6, playChime],
+    [musicEntry, () => player.play(0)],
+  ];
+  const controls = document.createElement('div');
+  controls.className = 'stage-controls';
+  const status = document.createElement('p');
+  status.className = 'stage-status';
+  status.setAttribute('role', 'status');
+  let recordButton;
+  if (params.t === null) {
+    viewport.append(controls, status);
+    recordButton = button(controls, '录制视频');
+    recordButton.addEventListener('click', () => captureSession ? finishRecording() : restart({ capture: true }));
+  }
+
+  function clearRecording() {
+    captureSession = undefined;
+    recordButton.textContent = '录制视频';
+    controls.classList.remove('s0-recording');
+  }
+
+  async function finishRecording() {
+    const session = captureSession;
+    if (!session || captureClosing) return;
+    captureClosing = true;
+    if (!interactive || timeline.time() >= duration) player?.pause();
+    if (!interactive) timeline.pause();
+    try {
+      await session.stop();
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      if (captureSession === session) clearRecording();
+      captureClosing = false;
+      if (interactive && timeline.time() < duration) timeline.play();
+    }
+  }
+
+  async function restart({ capture = false } = {}) {
+    if (arming || captureSession || captureClosing) return;
+    arming = true;
+    status.textContent = '';
+    try {
+      await player?.context.resume();
+      player?.pause();
+      if (capture) {
+        const session = startSceneRecording(canvas, player?.audioNode);
+        captureSession = session;
+        captureStart = performance.now() / 1000;
+        void session.finished.catch(error => {
+          if (captureSession === session) {
+            clearRecording();
+            status.textContent = error.message;
+            if (interactive) timeline.play();
+          }
+        });
+        recordButton.textContent = '结束录制';
+        controls.classList.add('s0-recording');
+      }
+      sound = Boolean(player);
+      played = 0;
+      endedAt = undefined;
+      interaction?.reset();
+      if (capture) timeline.pause(0);
+      else timeline.play(0);
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      arming = false;
+    }
+  }
+
+  if (interactive) {
+    const replay = button(controls, '重播', 's0-replay');
+    replay.addEventListener('click', () => restart());
+  }
+  if (params.record && params.t === null) canvas.addEventListener('click', () => {
+    if (!sound && !viewport.querySelector('dialog')) void restart();
+  });
+
+  let meter, count = 0, from;
+  if (params.debug) {
+    meter = document.createElement('output');
+    meter.className = 'stage-debug';
+    meter.textContent = `测量中 · ${dust.count.toLocaleString('zh-CN')} 颗星尘`;
+    viewport.append(meter);
+  }
+  stage.onFrame((dt, now) => {
+    // A slow frame may skip a visual sample, but should never lengthen the recording.
+    if (captureSession && !captureClosing) timeline.time(MathUtils.clamp(now - captureStart, 0, duration));
+    const time = timeline.time();
+    if (time < duration) endedAt = undefined;
+    else endedAt ??= now;
+    const liveTime = interactive ? time + (endedAt === undefined ? 0 : now - endedAt) : time;
+    if (sound) {
+      while (played < audioCues.length && time >= audioCues[played][0]) {
+        void audioCues[played++][1]().catch(error => { status.textContent = error.message; });
+      }
+      if (time >= duration) player.pause();
+    }
+
+    interaction?.update(dt);
+    flight(time, landing, spot);
+    cameraPath(liveTime, landing, spot, interaction?.angle ?? 0, interaction?.zoom ?? 1);
+    tree.rotation.y = reflections.rotation.y = -.067 * orbit(liveTime, landing);
+    world.update(liveTime, camera, canvas.height);
+    dust.update(liveTime, landing, camera, canvas.height);
+    ribbon.update(liveTime, landing, camera.aspect);
+    const impact = star.update(liveTime, landing, camera, spot, portrait);
+    bloomPass.strength = .72 + .18 * impact;
+    ornaments.update(liveTime);
+    overlay.update(time);
+    if (time >= duration && captureSession) void finishRecording();
+
+    if (meter) {
+      from ??= now;
+      count++;
+      if (now - from >= 1) {
+        meter.textContent = `${Math.round((count - 1) / (now - from))} FPS · ${dust.count.toLocaleString('zh-CN')} 颗星尘`;
+        count = 1;
+        from = now;
+      }
+    }
+  });
+
+  loading.remove();
+  if (params.t === null) timeline.play(0);
+  stage.start();
+}
+
+run().catch(error => {
+  const message = document.querySelector('.stage-message') ?? document.body.appendChild(document.createElement('p'));
+  message.textContent = error.message;
+  console.error(error);
+});

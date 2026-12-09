@@ -1,0 +1,20 @@
+.s0-starlight.can-orbit > canvas {
+  touch-action: none;
+  cursor: grab;
+}
+.s0-starlight.can-orbit > canvas:active { cursor: grabbing; }
+.s0-starlight .s0-replay {
+  position: absolute;
+  right: max(.8rem, env(safe-area-inset-right));
+  bottom: max(.8rem, env(safe-area-inset-bottom));
+}
+.s0-starlight .stage-controls {
+  inset: 0;
+  padding: .8rem;
+  max-width: none;
+  align-items: flex-start;
+  pointer-events: none;
+}
+.s0-starlight .stage-controls > button { pointer-events: auto; }
+.s0-starlight .s0-recording .s0-replay { visibility: hidden; }
+.s0-starlight .stage-debug { top: auto; bottom: .8rem; }
