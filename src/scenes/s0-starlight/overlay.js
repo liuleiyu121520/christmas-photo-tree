@@ -98,7 +98,7 @@ function drawCode(canvas, portrait) {
   for (let i = 0; i < lines.length; i++) ctx.fillText(lines[i], left, top + i * lineHeight);
 }
 
-function drawGreeting(canvas, text, portrait) {
+function drawGreeting(canvas, text, portrait, signatureTop = Infinity) {
   const ctx = canvas.getContext('2d');
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
@@ -106,23 +106,46 @@ function drawGreeting(canvas, text, portrait) {
   ctx.shadowColor = 'rgba(183, 216, 255, .04)';
   ctx.shadowBlur = portrait ? 2 : 2.75;
   ctx.font = `${portrait ? 141 : 105}px "S0 Great Vibes", "PingFang SC", cursive`;
+  const greeting = text || 'Merry Christmas';
+  const descent = ctx.measureText(greeting).actualBoundingBoxDescent * .90;
+  const baseline = Math.min(canvas.height * .925, signatureTop - canvas.height * .015 - descent);
   ctx.save();
-  ctx.translate(canvas.width / 2, canvas.height * .925);
+  ctx.translate(canvas.width / 2, baseline);
   ctx.transform(1.08, 0, -.12, .90, 0, 0);
-  ctx.fillText(text || 'Merry Christmas', 0, 0, canvas.width * (portrait ? .88 : .66) / 1.08);
+  ctx.fillText(greeting, 0, 0, canvas.width * (portrait ? .88 : .66) / 1.08);
   ctx.restore();
 }
 
 function drawName(canvas, name, hero) {
   const ctx = canvas.getContext('2d');
-  ctx.textAlign = 'center';
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = '#edf5ff';
-  ctx.shadowColor = 'rgba(183, 216, 255, .06)';
+  ctx.fillStyle = '#f4f9ff';
+  ctx.shadowColor = 'rgba(183, 216, 255, .04)';
   ctx.shadowBlur = 2;
-  const size = hero ? canvas.height * .035 : canvas.height * .024;
-  ctx.font = `400 ${size}px "S0 Great Vibes", "Kaiti SC", "STKaiti", "Noto Serif CJK SC", serif`;
-  ctx.fillText(`给 ${name}`, canvas.width / 2, canvas.height * (hero ? .645 : .958), canvas.width * .8);
+  const size = canvas.height * (hero ? .035 : .020);
+  const baseline = canvas.height * (hero ? .745 : .985);
+  ctx.font = `300 ${size}px "Songti SC", "STSong", "PingFang SC", serif`;
+  const message = `给 ${name}`;
+  const glyphs = typeof Intl.Segmenter === 'function'
+    ? Array.from(new Intl.Segmenter('zh', { granularity: 'grapheme' }).segment(message), part => part.segment)
+    : Array.from(message);
+  const measurements = glyphs.map(glyph => ctx.measureText(glyph));
+  const spacing = size * .25;
+  const width = measurements.reduce((total, measure) => total + measure.width, 0) + Math.max(0, glyphs.length - 1) * spacing;
+  const horizontalScale = Math.min(1, canvas.width * .8 / Math.max(width, 1));
+  const ascent = measurements.reduce((height, measure) => Math.max(height, measure.actualBoundingBoxAscent || size * .85), 0);
+  ctx.save();
+  ctx.translate((canvas.width - width * horizontalScale) / 2, baseline);
+  ctx.scale(horizontalScale, 1);
+  let x = 0;
+  for (let i = 0; i < glyphs.length; i++) {
+    ctx.fillText(glyphs[i], x, 0);
+    x += measurements[i].width + spacing;
+  }
+  ctx.restore();
+  return baseline - ascent;
 }
 
 export function createOverlay(scene, { text = '', name = '', portrait = false } = {}) {
@@ -154,14 +177,15 @@ export function createOverlay(scene, { text = '', name = '', portrait = false } 
   const font = new FontFace('S0 Great Vibes', `url("${assetUrl('fonts/GreatVibes-Regular.ttf')}")`);
   const ready = font.load().then(loaded => {
     document.fonts.add(loaded);
-    drawGreeting(greetingCanvas, text.trim(), portrait);
-    greeting.material.uniforms.image.value.needsUpdate = true;
+    let signatureTop = Infinity;
     if (cleanName) {
-      drawName(initialName.material.uniforms.image.value.image, cleanName, false);
+      signatureTop = drawName(initialName.material.uniforms.image.value.image, cleanName, false);
       drawName(closeName.material.uniforms.image.value.image, cleanName, true);
       initialName.material.uniforms.image.value.needsUpdate = true;
       closeName.material.uniforms.image.value.needsUpdate = true;
     }
+    drawGreeting(greetingCanvas, text.trim(), portrait, signatureTop);
+    greeting.material.uniforms.image.value.needsUpdate = true;
   });
 
   return {
@@ -171,6 +195,9 @@ export function createOverlay(scene, { text = '', name = '', portrait = false } 
       const departure = 1 - ease((time - 13) / .8);
       const returnFade = ease((time - 19.5) / .8);
       const interactiveFade = 1 - ease(interactiveFocus);
+      const codeFade = Math.max(departure, ease(time - 19.5)) * interactiveFade;
+      code.visible = codeFade > .001;
+      code.material.uniforms.opacity.value = codeFade;
       const firstAppearance = entrance * departure;
       const visible = Math.max(firstAppearance, returnFade) * interactiveFade;
       greeting.visible = visible > .001;
@@ -184,12 +211,12 @@ export function createOverlay(scene, { text = '', name = '', portrait = false } 
       initialName.material.uniforms.offset.value = -24 / height * (1 - entrance);
       const heroAlpha = ease((time - 16.5) / .6) * interactiveFade;
       const move = ease((time - 18) / 1.5);
-      const scale = 1 - .28 * move;
-      const target = -.29 - .626 * move;
+      const scale = 1 - (1 - .020 / .035) * move;
+      const target = -.49 - .48 * move;
       closeName.visible = heroAlpha > .001;
       closeName.material.uniforms.opacity.value = heroAlpha;
       closeName.material.uniforms.scale.value = scale;
-      closeName.material.uniforms.offset.value = target - (-.85 + .56 * scale);
+      closeName.material.uniforms.offset.value = target - (-.85 + .36 * scale);
     },
   };
 }

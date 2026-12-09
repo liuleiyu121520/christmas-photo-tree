@@ -71,6 +71,7 @@ export function createRibbon(group, reflections) {
     viewportAspect: { value: 16 / 9 },
     clock: { value: 0 },
     focus: { value: 0 },
+    focusDepth: { value: 1 },
   };
 
   function make(parent, mirror) {
@@ -80,9 +81,9 @@ export function createRibbon(group, reflections) {
       vertexShader: `
         attribute vec3 before, after;
         attribute vec2 edge;
-        uniform float viewportAspect, progress, reflected, clock;
+        uniform float viewportAspect, progress, reflected, clock, focus, focusDepth;
         varying vec2 coords;
-        varying float front, silhouette;
+        varying float front, silhouette, softness;
         vec3 surface(vec3 p) {
           if (reflected > .5) {
             p.x += sin(p.y*18.+clock*.85)*.025*p.y;
@@ -98,7 +99,7 @@ export function createRibbon(group, reflections) {
           vec4 a = projectionMatrix * modelViewMatrix * vec4(surface(before), 1.);
           vec4 b = projectionMatrix * modelViewMatrix * vec4(surface(after), 1.);
           vec2 aspect = vec2(viewportAspect, 1.);
-          vec2 tangent = normalize((b.xy/b.w-a.xy/a.w)*aspect);
+          vec2 tangent = normalize((b.xy/max(.09,b.w)-a.xy/max(.09,a.w))*aspect);
           vec2 normal = vec2(-tangent.y, tangent.x)/aspect;
           vec3 observer = normalize(cameraPosition - (modelMatrix * vec4(0.,position.y,0.,1.)).xyz);
           vec3 radial = normalize(mat3(modelMatrix) * vec3(position.x,0.,position.z+.0001));
@@ -106,7 +107,12 @@ export function createRibbon(group, reflections) {
           silhouette = smoothstep(-.99,-.06,viewDot);
           front = smoothstep(-.22,.58,viewDot);
           float taper = (.32+.68*smoothstep(-.129,-.110,edge.x)) * (.32+.68*smoothstep(0.,.028,progress-edge.x));
+          float depth = max(.15,-eye.z);
+          float closeView = focus * (1.-reflected);
+          float apparentWidth = clamp(9.0 / depth, 1., 3.7);
+          softness = smoothstep(.08,.90,abs(depth-focusDepth)/max(.12,focusDepth)) * closeView;
           float halfWidth = mix(4.5,7.6,front) * taper * mix(1.,1.8,reflected);
+          halfWidth *= mix(1.,apparentWidth,closeView) * (1.+softness*.38);
           clip.xy += normal * edge.y * (2. * halfWidth / 1080.) * clip.w;
           coords = edge;
           gl_Position = clip;
@@ -115,12 +121,12 @@ export function createRibbon(group, reflections) {
       fragmentShader: `
         uniform float progress, clock, reflected, focus;
         varying vec2 coords;
-        varying float front, silhouette;
+        varying float front, silhouette, softness;
         void main() {
           if (coords.x > progress) discard;
           float x = abs(coords.y);
-          float core = exp(-x*x*40.);
-          float glow = exp(-x*x*6.)*(1.-smoothstep(.72,1.,x));
+          float core = exp(-x*x*mix(40.,19.,softness));
+          float glow = exp(-x*x*mix(6.,4.2,softness))*(1.-smoothstep(.72,1.,x));
           float light = 0.;
           for(int i=0;i<3;i++) {
             float at = fract(clock*.137 + float(i)*.333);
@@ -131,7 +137,7 @@ export function createRibbon(group, reflections) {
           float lit = mix(.35,1.,front) * mix(.34,1.,silhouette);
           float lead = 1. - smoothstep(0., .030, progress - coords.x);
           lit = mix(lit, .98, lead*lead);
-          float alpha = (core*.96 + glow*.145) * lit;
+          float alpha = (core*(.96-softness*.28) + glow*(.145+.22*focus)) * mix(lit,max(lit,.57),focus);
           vec3 hue = mix(vec3(.24,.46,.75),vec3(.83,.93,1.06),core);
           hue *= 1.04 + light * (.70 + .83 * front);
           float foundation = mix(1.0 - .83 * smoothstep(2.55,3.6,clock),1.0,smoothstep(-.035,.006,coords.x));
@@ -140,7 +146,7 @@ export function createRibbon(group, reflections) {
             alpha = glow * lit * .20 * exp(-max(0.,coords.x)*5.0) * foundation;
             hue *= vec3(.65,.78,.88);
           }
-          gl_FragColor = vec4(hue,alpha*(1.-.81*focus));
+          gl_FragColor = vec4(hue,alpha*(1.-mix(.35,.81,reflected)*focus));
         }
       `,
     });
@@ -153,7 +159,7 @@ export function createRibbon(group, reflections) {
   const ribbon = make(group, false);
   const reflection = make(reflections, true);
   return {
-    update(time, landing, aspect, focus = 0) {
+    update(time, landing, aspect, focus = 0, focusDepth = 1) {
       if (landing !== currentLanding) {
         updateGround(landing);
         currentLanding = landing;
@@ -162,6 +168,7 @@ export function createRibbon(group, reflections) {
       uniforms.viewportAspect.value = aspect;
       uniforms.clock.value = time;
       uniforms.focus.value = focus;
+      uniforms.focusDepth.value = focusDepth;
       ribbon.material.depthTest = focus > .05;
       ribbon.visible = reflection.visible = time > ribbonGroundStart;
     },

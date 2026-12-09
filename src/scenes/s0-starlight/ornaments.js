@@ -43,15 +43,16 @@ const quadVertex = `
   attribute vec4 appearance;
   varying vec2 vUv;
   varying vec3 vColor;
-  varying float vFeatured;
-  uniform float time;
+  varying float vFeatured, vDefocus;
+  uniform float time, focus, focusDepth;
   ${revealVertex}
   void main() {
     vUv = position.xy + .5;
     vColor = ornamentColor;
     vFeatured = appearance.z;
     vec4 eye = modelViewMatrix * vec4(center, 1.0);
-    eye.xy += position.xy * appearance.x * reveal(time, appearance.y);
+    vDefocus = focus * smoothstep(.09, .60, abs(-eye.z - focusDepth));
+    eye.xy += position.xy * appearance.x * (1.0 + vDefocus * .28) * reveal(time, appearance.y);
     gl_Position = projectionMatrix * eye;
   }
 `;
@@ -61,6 +62,7 @@ function photoMaterial(texture) {
     uniforms: {
       image: { value: texture }, time: { value: 0 },
       selectedIndex: { value: -1 }, selectedMix: { value: 0 }, memories: { value: 1 },
+      focus: { value: 0 }, focusDepth: { value: 0 },
     },
     transparent: true,
     depthWrite: false,
@@ -77,7 +79,7 @@ function photoMaterial(texture) {
       uniform float time, selectedIndex, selectedMix, memories;
       varying vec2 vUv;
       varying vec3 vColor;
-      varying float vFeatured, vRank, vId;
+      varying float vFeatured, vRank, vId, vDefocus;
       varying vec4 vTile;
       void main() {
         float visible = 1.0 - selectedMix * (1.0 - step(.5, abs(vId - selectedIndex)));
@@ -88,25 +90,27 @@ function photoMaterial(texture) {
           * step(1.065, p.y);
         if (cap + handle > .1) {
           float shine = .76 + .32 * (1.0 - smoothstep(.0,.13,abs(p.x + .035)));
-          gl_FragColor = vec4(vec3(1.12, .77, .29) * shine, visible * clamp(cap + handle, 0.0, 1.0));
+          float capOpacity = pow(1.0 - vDefocus, 2.3);
+          gl_FragColor = vec4(vec3(1.12, .77, .29) * shine, visible * clamp(cap + handle, 0.0, 1.0) * capOpacity);
           return;
         }
         float radius = length(p);
         if (radius > 1.0) discard;
         vec2 photoUv = mix(vec2(.025), vec2(.975), p * .5 + .5);
-        vec3 photograph = texture2D(image, vTile.xy + photoUv * vTile.zw).rgb;
+        vec3 photograph = texture2D(image, vTile.xy + photoUv * vTile.zw, vDefocus * 4.0).rgb;
         float luminance = dot(photograph, vec3(.2126, .7152, .0722));
         photograph = clamp(mix(vec3(luminance), photograph, 1.3) * 1.2, 0.0, 1.0);
         float sphere = sqrt(max(0.0, 1.0 - radius * radius));
         float rim = pow(radius, 6.0);
-        float highlight = 1.0 - smoothstep(.09, .19, length(p - vec2(-.34, .43)));
+        float highlight = (1.0 - smoothstep(.09, .19 + .28 * vDefocus, length(p - vec2(-.34, .43)))) * (1.0 - .75 * vDefocus);
         float featured = vFeatured * smoothstep(16.5, 16.9, time) * (1.0 - smoothstep(18.0, 18.35, time)) * memories;
         float elapsed = time - 16.5 - max(0.0, vRank) * .06;
         float pulse = step(0.0, vRank) * smoothstep(0.0, .06, elapsed)
           * (1.0 - smoothstep(.36, .42, elapsed)) * memories;
         vec3 glass = photograph * (.77 + .23 * sphere) * (1.0 + featured * .25 + pulse * .60);
         glass += vec3(.52, .69, .85) * rim * (.70 + featured * .20) + vec3(1.55) * highlight;
-        gl_FragColor = vec4(glass, visible * (1.0 - smoothstep(.91, 1.0, radius)) * .96);
+        float edge = 1.0 - smoothstep(.91 - .42 * vDefocus, 1.0, radius);
+        gl_FragColor = vec4(glass, visible * edge * mix(.96, .50, vDefocus));
       }
     `,
   });
@@ -185,21 +189,23 @@ function makeFocusedPhoto(root) {
 
 function baubleMaterial() {
   return new ShaderMaterial({
-    uniforms: { time: { value: 0 } },
+    uniforms: { time: { value: 0 }, focus: { value: 0 }, focusDepth: { value: 0 } },
     transparent: true,
     depthWrite: false,
     vertexShader: quadVertex,
     fragmentShader: `
       varying vec2 vUv;
       varying vec3 vColor;
+      varying float vDefocus;
       void main() {
         vec2 p = (vUv - .5) * 2.0;
         float radius = length(p);
         if (radius > 1.0) discard;
         float sphere = sqrt(max(0.0, 1.0 - radius * radius));
-        float highlight = exp(-dot(p - vec2(-.32, .38), p - vec2(-.32, .38)) * 30.0);
-        vec3 color = vColor * (.32 + .72 * sphere) + vec3(.72) * highlight;
-        gl_FragColor = vec4(color, 1.0 - smoothstep(.87, 1.0, radius));
+        float highlight = exp(-dot(p - vec2(-.32, .38), p - vec2(-.32, .38)) * mix(30.0, 7.0, vDefocus));
+        vec3 color = vColor * (.32 + .72 * sphere) + vec3(.72) * highlight * (1.0 - .70 * vDefocus);
+        float edge = 1.0 - smoothstep(.87 - .40 * vDefocus, 1.0, radius);
+        gl_FragColor = vec4(color, edge * mix(1.0, .48, vDefocus));
       }
     `,
   });
@@ -207,9 +213,10 @@ function baubleMaterial() {
 
 function lineGeometry(items, makeLines) {
   const positions = [], centers = [], starts = [];
+  const lines = makeLines();
   for (const item of items) {
     const tangent = [-Math.sin(item.angle), 0, Math.cos(item.angle)];
-    for (const [x, y] of makeLines()) {
+    for (const [x, y] of lines) {
       positions.push(tangent[0] * x, y, tangent[2] * x);
       centers.push(...item.center);
       starts.push(item.start);
@@ -267,24 +274,32 @@ function lineMaterial(color, bell = false) {
   return new ShaderMaterial({
     uniforms: {
       time: { value: 0 }, color: { value: new Color(color) },
-      focus: { value: 0 }, dimBell: { value: bell ? 1 : 0 },
+      focus: { value: 0 }, focusDepth: { value: 0 }, dimBell: { value: bell ? 1 : 0 },
     },
     transparent: true,
     depthWrite: false,
     vertexShader: `
       attribute vec3 center;
       attribute float start;
-      uniform float time;
+      uniform float time, focus, focusDepth;
+      varying float vDefocus;
       ${revealVertex}
       void main() {
         vec3 point = center + position * reveal(time, start);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(point, 1.0);
+        vec4 eye = modelViewMatrix * vec4(point, 1.0);
+        vec4 focusEye = modelViewMatrix * vec4(center, 1.0);
+        vDefocus = focus * smoothstep(.09, .60, abs(-focusEye.z - focusDepth));
+        gl_Position = projectionMatrix * eye;
       }
     `,
     fragmentShader: `
       uniform vec3 color;
       uniform float focus, dimBell;
-      void main() { gl_FragColor = vec4(color * (1.0 - .40 * focus * dimBell), .85); }
+      varying float vDefocus;
+      void main() {
+        float opacity = .85 * pow(1.0 - vDefocus, 2.3);
+        gl_FragColor = vec4(color * (1.0 - .40 * focus * dimBell), opacity);
+      }
     `,
   });
 }
@@ -399,11 +414,12 @@ export function createOrnaments(group, { photos, textures, seed = 2026 }) {
     hero,
     ready,
     preparePhoto,
-    update(time, shotItem = null, focusAmount = 0, automatic = true) {
+    update(time, shotItem = null, focusAmount = 0, automatic = true, focusDepth = 0) {
       currentTime = time;
       for (const material of materials) {
         material.uniforms.time.value = time;
         if (material.uniforms.focus) material.uniforms.focus.value = focusAmount;
+        if (material.uniforms.focusDepth) material.uniforms.focusDepth.value = focusDepth;
       }
       const selected = shotItem ?? hero;
       const amount = Math.max(0, Math.min(1, focusAmount));

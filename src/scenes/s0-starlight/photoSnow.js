@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, Color, Points, Quaternion, ShaderMaterial, Vector3,
+  AdditiveBlending, BufferAttribute, BufferGeometry, Color, InstancedBufferAttribute, Points, Quaternion, ShaderMaterial, Vector3,
 } from 'three';
 import { PhotoField } from '../../engine/PhotoField.js';
 import { ease, tau } from './camera.js';
@@ -17,7 +17,7 @@ const position = new Vector3();
 const star = new Vector3();
 const view = new Vector3();
 const tint = new Color();
-const virtualStart = -1.5;
+const virtualStart = -3;
 
 export function createPhotoSnow(scene, cards, spots, photos, textures, random, photoSize) {
   const rings = [[], [], []];
@@ -27,9 +27,14 @@ export function createPhotoSnow(scene, cards, spots, photos, textures, random, p
     rings[spot.ring].push(spot);
   }
   for (const [ring, items] of rings.entries()) {
+    const order = Array.from({ length: items.length }, (_, i) => i);
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
     for (let i = 0; i < items.length; i++) {
       const spot = items[i];
-      const fraction = (i * 37 % items.length + .5) / items.length;
+      const fraction = (order[i] + .5) / items.length;
       spot.impact = .4 + (2 - ring) * .6 + fraction * .6;
       spot.settle = Math.min(.4, 2.3 - spot.impact);
       spot.releaseDelay = Math.max(0, spot.impact + spot.settle - 2.03);
@@ -39,7 +44,7 @@ export function createPhotoSnow(scene, cards, spots, photos, textures, random, p
       spot.phase = random() * tau;
       spot.swayRate = tau / (1.5 + random());
       spot.spinRate = .85 + random() * .7;
-      spot.scalePixels = 18 + random() * 10;
+      spot.sizeVariation = random();
       spot.spinPhase = random() * tau;
       spot.flat = new Quaternion().setFromAxisAngle(vertical, spot.angle)
         .multiply(new Quaternion().setFromAxisAngle(horizontal, -Math.PI / 2));
@@ -49,6 +54,62 @@ export function createPhotoSnow(scene, cards, spots, photos, textures, random, p
   const count = Math.min(240, spots.length);
   const snowSpots = Array.from({ length: count }, (_, i) => spots[Math.floor(i * spots.length / count)]);
   for (const spot of snowSpots) spot.snow = true;
+  const fallDurations = [.60, .42, .30];
+  const ordered = [...snowSpots].sort((a, b) => a.impact - b.impact);
+  for (const [rank, spot] of ordered.entries()) {
+    const distribution = rank * 7 % 20;
+    spot.depthLayer = distribution < 11 ? 0 : distribution < 19 ? 1 : 2;
+    spot.start = virtualStart + (1.9 - virtualStart) * rank / Math.max(1, count - 1);
+    const lifetime = spot.impact < .70 ? [1.10, .85, .72][spot.depthLayer] : fallDurations[spot.depthLayer];
+    // A sparse band of distant photos carries the pre-roll, while the others stay staggered.
+    const preRoll = spot.depthLayer === 0 && rank % 5 === 0;
+    spot.entry = preRoll ? spot.start : Math.max(spot.start, spot.impact - lifetime);
+    const sizes = [[12, 16], [22, 30], [45, 65]];
+    const [minimum, maximum] = sizes[spot.depthLayer];
+    spot.scalePixels = minimum + (maximum - minimum) * spot.sizeVariation;
+    const x = (rank * .61803398875 % 1) * 2 - 1;
+    spot.airX = Math.sign(x) * Math.pow(Math.abs(x), 1.12) * .98;
+  }
+
+  // Keep at most 84 airborne cards plus the six foreground bokeh cards on screen.
+  const pending = [...ordered].sort((a, b) => a.entry - b.entry);
+  let active = [];
+  while (pending.length) {
+    const spot = pending.shift();
+    active = active.filter(other => other.impact > spot.entry);
+    if (active.length >= 84) {
+      spot.entry = Math.min(...active.map(other => other.impact)) + .000001;
+      pending.push(spot);
+      pending.sort((a, b) => a.entry - b.entry);
+    } else if (spot.entry < spot.impact) {
+      active.push(spot);
+    }
+  }
+
+  for (const batch of cards.batches.values()) {
+    const blur = new Float32Array(batch.count);
+    batch.userData.slots.forEach((index, slot) => { blur[slot] = spots[index].depthLayer === 0 ? 1.25 : 0; });
+    batch.geometry.setAttribute('snowBlur', new InstancedBufferAttribute(blur, 1));
+    const base = batch.material.onBeforeCompile;
+    batch.material.onBeforeCompile = shader => {
+      base(shader);
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', `
+        #include <common>
+        attribute float snowBlur;
+        varying float vSnowBlur;
+      `).replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        vSnowBlur = snowBlur;
+      `);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `
+        #include <common>
+        varying float vSnowBlur;
+      `).replace(
+        'texture(map, atlasUv, photoBlur * vPaint.a).rgb',
+        'texture(map, atlasUv, photoBlur * vPaint.a + (1. - vPaint.a) * vSnowBlur).rgb',
+      );
+    };
+  }
   const foreground = new PhotoField({ photos, textures, count: 6, size: photoSize, blur: 5 });
   foreground.setBillboard(true);
   foreground.mesh.renderOrder = 26;
@@ -157,17 +218,18 @@ export function createPhotoSnow(scene, cards, spots, photos, textures, random, p
       const charge = ease((time - release) / .15);
       const fractured = ease((time - release - .15) / .061);
       const frozen = ease((time - spot.impact) / spot.settle);
-      const fall = Math.max(0, Math.min(1, (time - virtualStart) / (spot.impact - virtualStart)));
-      const atZero = -virtualStart / (spot.impact - virtualStart);
-      const remaining = Math.max(0, Math.min(1, (1 - fall) / (1 - atZero)));
+      const remaining = Math.max(0, Math.min(1, (spot.impact - time) / (spot.impact - (spot.entry ?? virtualStart))));
       const airborne = time < spot.impact && spot.snow;
       const flattens = ease((spot.impact - time) / .30);
 
       end.set(spot.x, iceDepth, spot.z);
       projected.copy(end).project(camera);
-      const groundDepth = projected.z;
-      const initialX = Math.max(-.96, Math.min(.96, projected.x * .56 + spot.airX * .44));
-      position.set(initialX, spot.airY, groundDepth).unproject(camera);
+      const cameraDepth = Math.max(1, -view.copy(end).applyMatrix4(camera.matrixWorldInverse).z);
+      const depthFactor = [1.22, 1., .78][spot.depthLayer ?? 0];
+      const airborneDepth = position.set(0, 0, -cameraDepth * depthFactor).applyMatrix4(camera.matrixWorld).project(camera).z;
+      const initialX = Math.max(-.96, Math.min(.96, projected.x * .22 + spot.airX * .78));
+      const initialY = aspect < 1 && spot.depthLayer !== 0 ? Math.min(.70, spot.airY) : spot.airY;
+      position.set(initialX, initialY, airborneDepth).unproject(camera);
       position.lerp(end, 1 - remaining);
       const sway = .20 * Math.sin(spot.phase + time * spot.swayRate) * remaining * flattens;
       position.x += sway;
@@ -183,10 +245,12 @@ export function createPhotoSnow(scene, cards, spots, photos, textures, random, p
       facing.copy(camera.quaternion).multiply(turn.setFromAxisAngle(vertical, spin)).slerp(spot.flat, 1 - flattens);
       cards.setQuaternion(spot.index, facing);
       const depth = Math.max(1, -view.copy(position).applyMatrix4(camera.matrixWorldInverse).z);
-      const visibleScale = spot.scalePixels / 1080 * depth * 2 * tangent / photoSize;
+      const visibleScale = (spot.scalePixels ?? 12) / 1080 * depth * 2 * tangent / photoSize;
       cards.setScale(spot.index, 1 + (visibleScale - 1) * flattens);
       cards.setTint(spot.index, tint.copy(snowColor).lerp(iceColor, frozen), frozen);
-      let opacity = (.85 + .15 * Math.pow(Math.max(0, Math.cos(spin)), 24)) * (1 - frozen) + .35 * frozen;
+      const baseOpacity = [.55, .85, .90][spot.depthLayer ?? 0];
+      const entered = ease((time - (spot.entry ?? 0)) / .12);
+      let opacity = (baseOpacity + .1 * Math.pow(Math.max(0, Math.cos(spin)), 24)) * (1 - frozen) * entered + .35 * frozen;
       opacity *= (1 + .7 * charge) * (1 - fractured);
       if (!spot.snow) opacity = 0;
 
@@ -195,7 +259,7 @@ export function createPhotoSnow(scene, cards, spots, photos, textures, random, p
         const dx = (projected.x - star.x) * aspect;
         const dy = projected.y - star.y;
         const distance = Math.hypot(dx, dy);
-        opacity *= ease((distance - 148 / 1080) / (24 / 1080));
+        opacity *= ease((distance - (160 + 1.42 * (spot.scalePixels ?? 0)) / 1080) / (24 / 1080));
       }
       cards.setOpacity(spot.index, opacity);
     }
@@ -208,7 +272,7 @@ export function createPhotoSnow(scene, cards, spots, photos, textures, random, p
       const projectedDepth = position.set(0, 0, -depth).applyMatrix4(camera.matrixWorld).project(camera).z;
       for (const [i, flake] of near.entries()) {
         const x = flake.x + .035 * Math.sin(time * .6 + flake.phase);
-        const y = flake.y - time * flake.rate;
+        const y = (aspect < 1 ? Math.min(.68, flake.y) : flake.y) - time * flake.rate;
         position.set(x, y, projectedDepth).unproject(camera);
         foreground.positions.set([position.x, position.y, position.z], i * 3);
         foreground.setRotation(i, .11 * Math.sin(time * .7 + flake.phase));

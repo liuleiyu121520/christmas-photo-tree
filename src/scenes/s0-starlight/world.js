@@ -135,7 +135,7 @@ function makeBackdrop(scene, seed) {
         float iceEdge = smoothstep(horizon - .006, horizon + .002, uv.y);
         vec3 landscape = mix(ice, sky, iceEdge);
         vec3 haze = mix(vec3(.008,.016,.031),vec3(.015,.027,.048),1.-uv.y);
-        gl_FragColor = vec4(mix(landscape,haze,focus*.61), 1.0);
+        gl_FragColor = vec4(mix(landscape,haze,focus*.94), 1.0);
       }
     `,
   });

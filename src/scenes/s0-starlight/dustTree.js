@@ -50,6 +50,24 @@ function makeBranches(random) {
   });
 }
 
+function placeBranchTip(target, offset, hero, random) {
+  const [x, y, z] = hero.center;
+  const bearing = Math.atan2(x, z) + .46;
+  const fork = Math.floor(random() * 3);
+  const side = random() < .5 ? -1 : 1;
+  const reach = .04 + .96 * random() ** .77;
+  const width = .15 + reach * (.56 + .026 * fork);
+  const sweep = side * (width + (random() - .5) * (.017 + .040 * reach));
+  const depth = -.018 - .018 * fork - .026 * reach + (random() - .5) * .058;
+  const rise = [.174, .061, -.108][fork];
+  const droop = rise + .073 * Math.sin(reach * Math.PI) - .130 * reach ** 2.2;
+  target.set([
+    x + Math.cos(bearing) * sweep + Math.sin(bearing) * depth,
+    y + droop + (random() + random() - 1) * (.011 + .019 * reach),
+    z - Math.sin(bearing) * sweep + Math.cos(bearing) * depth,
+  ], offset);
+}
+
 function makeFrozenPhotos(scene, photos, textures) {
   const cards = new PhotoField({ photos, textures, count: photos.length, size: photoSize, blur: 2.65 });
   cards.mesh.renderOrder = -3;
@@ -150,8 +168,9 @@ function createAfterglow(scene, spots, common) {
   return object;
 }
 
-export function createDustTree(scene, tree, reflections, { photos, textures, seed, compact }) {
+export function createDustTree(scene, tree, reflections, { photos, textures, seed, compact, hero }) {
   const random = rng(seed + 772);
+  const tipRandom = rng(seed + 1640);
   const branches = makeBranches(random);
   const { cards, spots } = makeFrozenPhotos(scene, photos, textures);
   for (const spot of spots) spot.delay = random() * .105;
@@ -200,6 +219,9 @@ export function createDustTree(scene, tree, reflections, { photos, textures, see
         branch.y + arc + lobe + needles,
         Math.cos(curve) * radius - Math.sin(curve) * spray,
       ], p * 3);
+      // Redistribute a small share of the existing photo grains into the twigs carrying the hero.
+      const branchTip = hero && Math.abs(branch.y - hero.center[1]) < 1.03 && (p % 16 === 0 || p % 21 === 0);
+      if (branchTip) placeBranchTip(positions, p * 3, hero, tipRandom);
       origins.set([
         x + photoSize * (tangentX * (u - .5) + Math.sin(angle) * (v - .5)),
         .052,
@@ -209,7 +231,7 @@ export function createDustTree(scene, tree, reflections, { photos, textures, see
       const kind = p % 20 < 14 ? 0 : p % 20 < 19 ? 1 : 2;
       const upperEdge = .65 + .35 * ease((needles + .035) / .13);
       const tip = ease((reach - .39) / .54) * upperEdge * branch.shimmer;
-      seedData.set([random(), random(), kind, tip], p * 4);
+      seedData.set([random(), random(), kind, branchTip ? 1.7 + tip : tip], p * 4);
     }
   }
 
@@ -261,9 +283,12 @@ export function createDustTree(scene, tree, reflections, { photos, textures, see
           float size = 1. + grain.z + grain.y * mix(.50,1.,isGlint);
           float front = smoothstep(-.40,.75,dot(normalize(end.xz + vec2(.0001, 0.)), normalize(cameraPosition.xz - end.xz)));
           float litEdge = mix(.51, 1.28, front);
-          float rim = smoothstep(.28,.82,grain.w);
-          opacity = .37 * (1. + 1.5*grain.w) * litEdge * (.77 + grain.x*.32);
+          float edge = min(1.,grain.w);
+          float rim = smoothstep(.28,.82,edge);
+          opacity = .37 * (1. + 1.5*edge) * litEdge * (.77 + grain.x*.32);
           opacity *= (1. + .60*rim) * mix(.45,1.,travel) * smoothstep(0.,.085,arrival);
+          float fineTip = step(1.6,grain.w);
+          opacity *= mix(1.,mix(.015,1.,smoothstep(.23,.86,focusAmount)),fineTip);
           vec3 shaded = photoColor * vec3(.57,.69,.89);
           vec3 frost = mix(photoColor * .91, vec3(.9047,.9387,1.),.37 + rim*.63);
           ink = mix(shaded, frost, .35 + rim*.65);
@@ -284,20 +309,43 @@ export function createDustTree(scene, tree, reflections, { photos, textures, see
           #ifndef ICE_MIRROR
             if (focusAmount > .001) {
               float delta = (-view.z - focusDepth) / max(.12,focusDepth);
-              float nearBlur = smoothstep(.025,.56,-delta) * focusAmount;
-              float farBlur = smoothstep(.085,1.12,delta) * focusAmount;
-              softness = max(nearBlur, .72*farBlur);
-              size += nearBlur * mix(5.,9.,grain.y) + farBlur*1.8;
-              opacity = mix(opacity, min(.10,opacity*.18), nearBlur);
-              opacity *= 1. - farBlur*.62;
-              if (delta < .03) {
-                vec2 lens = (gl_Position.xy/max(.01,gl_Position.w)-focusDisc.xy) * vec2(focusAspect,1.);
-                float overPhoto = 1.-smoothstep(focusDisc.z*.74,focusDisc.z*1.20,length(lens));
+              vec2 ndc = gl_Position.xy / max(.01,gl_Position.w);
+              vec2 lens = (ndc-focusDisc.xy) * vec2(focusAspect,1.);
+              float overPhoto = 1.-smoothstep(focusDisc.z*.77,focusDisc.z*1.48,length(lens));
+              float warm = step(.895,grain.x);
+              vec3 glowColor = mix(vec3(.45,.66,.95),vec3(.98,.81,.64),warm);
+              if (delta > .08) {
+                float field = smoothstep(.08,.27,delta) * focusAmount;
+                float defocus = 1.-exp(-delta*.84);
+                float grainSize = mix(.36,.95,grain.y*grain.y);
+                float aperture = mix(8.,16.,smoothstep(.60,1.65,focusAspect));
+                size = mix(size, aperture+(40.-aperture)*defocus*grainSize, field);
+                opacity = mix(opacity,.15+.30*grain.x,field);
+                float energy = mix(.049,.203,pow(grain.y,1.55));
+                ink = mix(ink,glowColor*energy,field);
+                softness = field;
+              } else if (delta < -.055) {
+                float foreground = smoothstep(.055,.31,-delta) * focusAmount;
+                float flank = smoothstep(.59,.91,max(abs(ndc.x),abs(ndc.y)));
+                float visible = flank * step(.74,grain.x) * (1.-overPhoto);
+                size = mix(size,40.+40.*grain.y,foreground*visible);
+                opacity = mix(opacity, (.060+.060*grain.y)*visible, foreground);
                 opacity *= 1.-overPhoto*focusAmount;
-                opacity = mix(opacity,min(.139,opacity),focusAmount);
+                ink = mix(ink,glowColor*.42,foreground);
+                softness = foreground*visible;
+              } else {
+                float inFocus = (1.-smoothstep(.045,.10,abs(delta))) * focusAmount;
+                size += inFocus * (.45 + grain.y*.90);
+                ink += vec3(.47,.55,.65) * inFocus * fineTip;
+                if (delta < .015) opacity *= 1.-overPhoto*focusAmount;
               }
             }
           #endif
+          if (opacity < .002 || view.z > -.09) {
+            gl_Position = vec4(2.,2.,2.,1.);
+            gl_PointSize = 1.;
+            return;
+          }
           float pixelsOnCanvas = size * resolutionHeight / 1080.;
           opacity *= min(1., pixelsOnCanvas);
           gl_PointSize = max(1., pixelsOnCanvas);
@@ -312,7 +360,8 @@ export function createDustTree(scene, tree, reflections, { photos, textures, see
           #ifdef ICE_MIRROR
             float falloff = exp(-radius * 19.);
           #else
-            float falloff = exp(-radius * mix(9.,22.,softness));
+            float bokeh = (1.-smoothstep(.087,.25,radius))*(.60+.40*exp(-radius*8.));
+            float falloff = mix(exp(-radius*9.),bokeh,softness);
           #endif
           gl_FragColor = vec4(ink, falloff * (1.-smoothstep(.18,.25,radius)) * min(1.,opacity));
         }

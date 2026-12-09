@@ -163,16 +163,17 @@ async function run() {
   scene.add(tree, reflections);
   const world = createWorld(scene, { seed: params.seed });
   const compact = navigator.userAgentData?.mobile ?? /Android|iPhone|iPad/.test(navigator.userAgent);
+  const ornaments = createOrnaments(tree, { ...assets, seed: params.seed });
   const dust = createDustTree(scene, tree, reflections, {
-    ...assets, photos: assets.photos.slice(0, 240), seed: params.seed, compact,
+    ...assets, photos: assets.photos.slice(0, 240), seed: params.seed, compact, hero: ornaments.hero,
   });
   const ribbon = createRibbon(tree, reflections);
   const star = createCrystalStar(scene);
-  const ornaments = createOrnaments(tree, { ...assets, seed: params.seed });
   await ornaments.ready;
   const cameraPath = createCameraPath(camera, portrait);
   const timeline = createSceneTimeline({ duration });
   const spot = new Vector3();
+  const focalEye = new Vector3();
   const ray = new Raycaster();
   const cursor = new Vector2();
   const shotView = { center: new Vector3(), size: 0, amount: 0, automatic: true, holdTime: 0 };
@@ -354,10 +355,11 @@ async function run() {
     cameraPath(liveTime, landing, spot, interaction?.angle ?? 0, interaction?.zoom ?? 1, focus);
     world.update(liveTime, camera, canvas.height, amount);
     dust.update(liveTime, landing, canvas.height, camera, spot, focus);
-    ribbon.update(liveTime, landing, camera.aspect, amount);
+    const focusDepth = focus ? -focalEye.copy(focus.center).applyMatrix4(camera.matrixWorldInverse).z : 1;
+    ribbon.update(liveTime, landing, camera.aspect, amount, focusDepth);
     const impact = star.update(liveTime, landing, camera, spot, portrait);
     bloomPass.strength = .72 * (1 - .70 * amount) + .18 * impact;
-    ornaments.update(liveTime, shownItem, amount, !manual);
+    ornaments.update(liveTime, shownItem, amount, !manual, focusDepth);
     overlay.update(time, manual ? amount : 0);
     if (time >= duration && captureSession) void finishRecording();
 
