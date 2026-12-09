@@ -5,8 +5,7 @@ import { loadPhotos } from '../../engine/loadPhotos.js';
 import { readParams } from '../../engine/params.js';
 import { createStage } from '../../engine/stage.js';
 import { createSceneTimeline } from '../../engine/timeline.js';
-import { showPhoto } from '../../engine/ui.js';
-import { cameraTurn, createCameraPath, ease, filmDuration as duration, flight, orbit, orbitResumeIntegral, power2, treeTime } from './camera.js';
+import { cameraTurn, createCameraPath, ease, filmDuration as duration, flight, glideRange, orbit, orbitResumeIntegral, power2, treeTime } from './camera.js';
 import { createCrystalStar } from './crystalStar.js';
 import { createDustTree } from './dustTree.js';
 import { createFireflies } from './fireflies.js';
@@ -14,7 +13,7 @@ import { createMeteors } from './meteors.js';
 import { createOrnaments } from './ornaments.js';
 import { createOverlay } from './overlay.js';
 import { preparePhotoAudio } from './photoAudio.js';
-import { createPhotoRings } from './photoRings.js';
+import { createPhotoJourney } from './photoJourney.js';
 import { startSceneRecording } from './recording.js';
 import { createRibbon } from './ribbon.js';
 import { createRhythm } from './rhythm.js';
@@ -42,7 +41,7 @@ async function prepareMusic() {
   return { player, landing, bpm, rhythmAt: createRhythm(musicEntry, landing, beats, player?.duration) };
 }
 
-function createInteraction(canvas, onPick) {
+function createInteraction(canvas, onPick, onSwipe) {
   const pointers = new Map();
   let angle = 0, zoom = 1, speed = 0, impulse = 0, zoomTarget = 1;
   let moved = false, previousMove = 0, locked = false;
@@ -93,10 +92,17 @@ function createInteraction(canvas, onPick) {
     previousMove = event.timeStamp;
   });
   function release(event) {
-    if (!pointers.delete(event.pointerId)) return;
+    const point = pointers.get(event.pointerId);
+    if (!point) return;
+    pointers.delete(event.pointerId);
     if (pointers.size || event.timeStamp - previousMove > 120) speed = 0;
     if (!pointers.size && moved && !locked) releasedAt = event.timeStamp / 1000;
-    if (!moved && event.type === 'pointerup') onPick(event);
+    if (event.type !== 'pointerup' || pointers.size) return;
+    if (!moved) onPick(event);
+    else if (locked && event.pointerType === 'touch') {
+      const dx = event.clientX - point.startX;
+      if (Math.abs(dx) > 36 && Math.abs(dx) > 1.4 * Math.abs(event.clientY - point.startY)) onSwipe(dx < 0 ? 1 : -1);
+    }
   }
   canvas.addEventListener('pointerup', release);
   canvas.addEventListener('pointercancel', release);
@@ -156,7 +162,9 @@ function button(parent, text, className = '') {
   return control;
 }
 
-function terminalEvents(landing, dust, rings, photos) {
+const photoNumber = photo => String(photo.id + 1).padStart(3, '0');
+
+function terminalEvents(landing, dust, journey, photos, nearby) {
   return [
     { time: .8, text: 'chime(1) · crystal OK' },
     { time: 1.6, text: 'chime(2) · crystal OK' },
@@ -166,18 +174,46 @@ function terminalEvents(landing, dust, rings, photos) {
     })),
     { time: landing, text: 'star.land() · bloom ↑', burst: true },
     { time: 9.5, text: 'wind.curl() · gathering' },
-    { time: 10.5, text: `photos.stream(120) · bank=${photos.length}`, burst: true },
-    { time: 13, text: 'orbit.ring[0..2] · 24/36/60' },
-    { time: 18, text: 'memory.capture() · lock', burst: true },
-    ...rings.captureEvents.filter(({ item }) => item.id % 7 === 0 || item.id === 31).map(({ time, item }) => ({
-      time, text: `memory.capture(#${String(item.photo.id + 1).padStart(3, '0')}) → orb[${String(item.id + 1).padStart(2, '0')}] ✓`,
+    { time: 10, text: `photos.stream(120) · bank=${photos.length}`, burst: true },
+    { time: 12.5, text: 'photos.spiral() · 2 turns' },
+    { time: 14.5, text: 'star.bloom()', burst: true },
+    { time: 15.8, text: 'photos.snowfall(120)' },
+    ...journey.hangEvents.filter((entry, index) => index % 12 === 0).map(({ time, item }) => ({
+      time, text: `hang(#${photoNumber(item.photo)}) → branch[${item.layer}] ✓`,
     })),
-    { time: 21, text: 'camera.focus(hero) · dof ↑' },
+    ...journey.captureEvents.filter(({ item }) => item.id % 7 === 0 || item.id === 31).map(({ time, item }) => ({
+      time, text: `memory.capture(#${photoNumber(item.photo)}) → orb[${String(item.id + 1).padStart(2, '0')}] ✓`,
+    })),
+    { time: 21.2, text: 'memory.wave() · branches ↑' },
+    { time: 22.5, text: 'camera.focus(hero) · dof ↑' },
     { time: 23.5, text: 'memory.reveal(hero) ... OK' },
-    { time: 25.5, text: 'camera.rise() · gain=1.0' },
-    { time: 26.5, text: 'greeting.restore() ... OK' },
-    { time: 28, text: 'camera.orbit() · 5°/s' },
+    { time: 24.3, text: `camera.rackFocus(orb[01] → polaroid[#${photoNumber(nearby.photo)}])` },
+    { time: 26, text: 'camera.glide(ribbon)', burst: true },
+    { time: 28, text: 'camera.rise() · gain=1.0' },
+    { time: 28.8, text: 'greeting.restore() ... OK' },
+    { time: 29, text: 'camera.orbit() · 5°/s' },
   ];
+}
+
+function chooseTour(ornaments, journey, landing) {
+  const hero = ornaments.hero;
+  const heroCenter = new Vector3().fromArray(hero.center);
+  const bearing = -.35 + MathUtils.degToRad(55 + 4 * orbit(13, 8)) + .067 * orbit(treeTime(24.55), landing);
+  const forward = new Vector3(Math.sin(bearing), 0, Math.cos(bearing));
+  const side = new Vector3(forward.z, 0, -forward.x);
+  const metrics = journey.items.map(item => {
+    const center = new Vector3().fromArray(item.center);
+    const normal = new Vector3(center.x, 0, center.z).normalize();
+    const separation = center.clone().sub(heroCenter);
+    return { item, center, front: normal.dot(forward), distance: separation.length(),
+      horizontal: Math.abs(separation.dot(side)), vertical: Math.abs(separation.y) };
+  });
+  const near = metrics.filter(card => card.front > .46 && card.horizontal < .58 && card.vertical < .55);
+  near.sort((a, b) => a.distance - b.distance);
+  const nearby = (near[0] ?? metrics.sort((a, b) => a.distance + (1 - a.front) * .8 - b.distance - (1 - b.front) * .8)[0]).item;
+  const top = metrics.filter(card => card.center.y > 6.4 && card.front > .2);
+  top.sort((a, b) => b.center.y + .36 * b.front - a.center.y - .36 * a.front);
+  return [hero, nearby, (top[0] ?? metrics.sort((a, b) => b.center.y - a.center.y)[0]).item];
 }
 
 async function run() {
@@ -210,38 +246,44 @@ async function run() {
   const fireflies = createFireflies(scene, { seed: params.seed });
   const compact = navigator.userAgentData?.mobile ?? /Android|iPhone|iPad/.test(navigator.userAgent);
   const ornaments = createOrnaments(tree, { ...assets, seed: params.seed });
-  const rings = createPhotoRings(scene, { ...assets, seed: params.seed, ornaments, tree });
+  const journey = createPhotoJourney(scene, { ...assets, seed: params.seed, ornaments, tree, landing });
   const dust = createDustTree(tree, reflections, {
     ...assets, photos: assets.photos.slice(0, 240), seed: params.seed, compact, hero: ornaments.hero, landing,
   });
   const ribbon = createRibbon(tree, reflections);
   const star = createCrystalStar(scene);
-  const [, , photoAudio] = await Promise.all([ornaments.ready, rings.ready, preparePhotoAudio(player, ornaments.items, params.seed)]);
-  overlay.setTerminalEvents(terminalEvents(landing, dust, rings, assets.photos));
+  const [hero, nearby, top] = chooseTour(ornaments, journey, landing);
+  const [, , , , photoAudio] = await Promise.all([
+    ornaments.ready, journey.ready, journey.preparePhoto(nearby), journey.preparePhoto(top),
+    preparePhotoAudio(player, ornaments.items, params.seed, journey.hangEvents),
+  ]);
+  overlay.setTerminalEvents(terminalEvents(landing, dust, journey, assets.photos, nearby));
   const cameraPath = createCameraPath(camera, portrait);
   const timeline = createSceneTimeline({ duration });
   const spot = new Vector3();
-  const focalEye = new Vector3();
+  const firstEye = new Vector3(), secondEye = new Vector3(), pickCenter = new Vector3();
   const ray = new Raycaster();
   const cursor = new Vector2();
-  const shotView = { center: new Vector3(), size: 0, amount: 0, automatic: true, holdTime: 0 };
-  let clickShot, shownItem;
+  const shotView = { center: new Vector3(), size: 0, amount: 0, featured: null, secondary: null, depth: 1 };
+  const shotFirst = { center: new Vector3() }, shotSecond = { center: new Vector3() };
+  const shot = { amount: 0, first: shotFirst, second: null, hero, top };
+  const ribbonGlide = { amount: 0, progress: 0, direction: 1 };
+  const automaticGlide = glideRange(nearby, top);
+  let clickShot;
   const interaction = interactive ? createInteraction(canvas, event => {
     const bounds = canvas.getBoundingClientRect();
     cursor.set(2 * (event.clientX - bounds.left) / bounds.width - 1, 1 - 2 * (event.clientY - bounds.top) / bounds.height);
     ray.setFromCamera(cursor, camera);
-    const hitsFeatured = shownItem && shotView.amount > .4
-      && ray.ray.distanceSqToPoint(shotView.center) <= (shotView.size * .57) ** 2;
-    const item = hitsFeatured ? shownItem : ornaments.pick(ray);
-    if (item && (hitsFeatured || item === clickShot?.item)) {
-      // Open after the pointer click has completed so native light-dismiss leaves the dialog open.
-      requestAnimationFrame(() => showPhoto(item.photo, viewport));
-    } else if (item && !clickShot && !captureSession) {
-      void visitPhoto(item);
-    } else if (!item && !sound && !clickShot && shotView.amount < .1) {
+    const hits = [journey.pick(ray), ornaments.pick(ray)].filter(Boolean);
+    hits.sort((a, b) => pickCenter.fromArray(a.center).applyMatrix4(tree.matrixWorld).distanceToSquared(camera.position)
+      - pickCenter.fromArray(b.center).applyMatrix4(tree.matrixWorld).distanceToSquared(camera.position));
+    const item = hits[0];
+    if (item && !captureSession) void visitPhoto(item);
+    else if (clickShot) leavePhoto();
+    else if (!sound && shotView.amount < .1) {
       void restart();
     }
-  }) : null;
+  }, switchPhoto) : null;
 
   let sound = false, captureSession, captureStart, played = 0, endedAt, arming = false, captureClosing = false;
   const audioCues = [
@@ -272,17 +314,26 @@ async function run() {
   }
 
   async function visitPhoto(item) {
+    const previous = clickShot;
+    if (previous?.item === item || previous?.leaving !== undefined) return;
+    if (previous && (previous.start === undefined || performance.now() / 1000 - previous.start < previous.length)) return;
     const time = timeline.time();
-    const resume = !timeline.paused() && time < duration;
-    const visit = { item, resume, resumeMusic: resume && sound && time >= musicEntry };
+    const resume = previous ? previous.resume : !timeline.paused() && time < duration;
+    const count = previous ? previous.count + 1 : 0;
+    const glide = count > 0 && count % 2 === 0 ? glideRange(previous.item, item) : null;
+    const visit = {
+      item, from: previous?.item, resume, resumeMusic: resume && sound && time >= musicEntry,
+      count, glide, length: previous ? glide ? .60 : .50 : 1.05,
+    };
     clickShot = visit;
-    if (resume) {
+    if (!previous && resume) {
       timeline.pause();
       photoAudio?.pause();
     }
-    if (visit.resumeMusic) player.pause();
+    if (!previous && visit.resumeMusic) player.pause();
     try {
-      await ornaments.preparePhoto(item);
+      if (item.kind === 'polaroid') await journey.preparePhoto(item);
+      else await ornaments.preparePhoto(item);
       if (clickShot === visit) visit.start = performance.now() / 1000;
     } catch (error) {
       if (clickShot === visit) {
@@ -291,6 +342,32 @@ async function run() {
       }
     }
   }
+
+  function leavePhoto() {
+    if (!clickShot || clickShot.leaving !== undefined) return;
+    if (clickShot.start === undefined) closePhotoVisit(true);
+    else clickShot.leaving = performance.now() / 1000;
+  }
+
+  const gallery = [...ornaments.items, ...journey.items].sort((a, b) => {
+    const angle = c => Math.atan2(c[0], c[2]);
+    return angle(a.center) - angle(b.center);
+  });
+  function switchPhoto(direction) {
+    if (!clickShot) return;
+    const available = gallery.filter(item => (item.hangAt ?? item.captureAt) <= timeline.time());
+    if (available.length < 2) return;
+    const index = available.indexOf(clickShot.item);
+    void visitPhoto(available[(index + direction + available.length) % available.length]);
+  }
+  if (interactive) window.addEventListener('keydown', event => {
+    if (!clickShot || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'Escape') leavePhoto();
+    else if (event.key === 'ArrowLeft') switchPhoto(-1);
+    else if (event.key === 'ArrowRight') switchPhoto(1);
+    else return;
+    event.preventDefault();
+  });
 
   function clearRecording() {
     captureSession = undefined;
@@ -381,6 +458,13 @@ async function run() {
     meter.textContent = `测量中 · ${dust.count.toLocaleString('zh-CN')} 颗星尘`;
     viewport.append(meter);
   }
+  function subjectPose(subject, item, time) {
+    subject.item = item;
+    if (item.kind === 'polaroid') journey.pose(item, time, subject.center);
+    else subject.center.fromArray(item.center);
+    subject.facing = Math.atan2(item.center[0], item.center[2]) + tree.rotation.y;
+    subject.center.applyMatrix4(tree.matrixWorld);
+  }
   stage.onFrame((dt, now) => {
     // A slow frame may skip a visual sample, but should never lengthen the recording.
     if (captureSession && !captureClosing) timeline.time(MathUtils.clamp(now - captureStart, 0, duration));
@@ -396,46 +480,97 @@ async function run() {
       if (time >= duration) player.pause();
     }
 
-    const visitTime = now - (clickShot?.start ?? now);
-    if (clickShot?.start !== undefined && visitTime >= 6.1) closePhotoVisit(true);
+    if (clickShot?.leaving !== undefined && now - clickShot.leaving >= .95) closePhotoVisit(true);
     const manual = Boolean(clickShot);
-    const amount = manual
-      ? power2(visitTime / 1.8) * (1 - power2((visitTime - 4.3) / 1.8))
-      : power2((time - 21) / 2.5) * (1 - power2((time - 25.5) / 1.8));
-    shownItem = amount > 0 ? (manual ? clickShot.item : ornaments.hero) : null;
-    shotView.amount = amount;
-    shotView.automatic = !manual;
-    shotView.holdTime = manual ? Math.max(0, visitTime - 1.8) : Math.max(0, time - 23.5);
+    const visitTime = now - (clickShot?.start ?? now);
+    const opening = manual ? (clickShot.from ? 1 : power2(visitTime / clickShot.length)) : ease((time - 22.5) / .94);
+    const closing = manual ? ease((now - (clickShot.leaving ?? now)) / .95) : ease((time - 28) / 1.55);
+    const amount = opening * (1 - closing);
+    let first = hero, second, transition = 0, glide = null;
+    if (manual) {
+      first = clickShot.from ?? clickShot.item;
+      if (clickShot.from && visitTime < clickShot.length) {
+        second = clickShot.item;
+        glide = clickShot.glide;
+        transition = ease(visitTime / clickShot.length);
+      } else first = clickShot.item;
+    } else if (time >= 26 && time < 26.6) {
+      first = nearby;
+      second = top;
+      glide = automaticGlide;
+      transition = ease((time - 26) / .6);
+    } else if (time >= 26.6) first = top;
+    else if (time >= 24.8) first = nearby;
+    else if (time >= 24.3) {
+      second = nearby;
+      transition = ease((time - 24.3) / .5);
+    }
     interaction?.lock(manual || amount > .03);
     interaction?.update(dt, now, liveTime);
 
     tree.rotation.y = reflections.rotation.y = -.067 * orbit(treeTime(liveTime), landing);
     tree.updateWorldMatrix(true, false);
-    if (shownItem) {
-      shotView.center.fromArray(shownItem.center).applyMatrix4(tree.matrixWorld);
-      shotView.size = shownItem.size;
+    if (amount > 0) {
+      subjectPose(shotFirst, first, liveTime);
+      if (second) subjectPose(shotSecond, second, liveTime);
+      const heroBearing = -.35 + MathUtils.degToRad(55 + 4 * orbit(13, 8));
+      for (const subject of [shotFirst, second ? shotSecond : null]) {
+        if (subject?.item !== nearby || manual) continue;
+        const delta = subject.facing - heroBearing;
+        subject.facing = heroBearing + .24 * MathUtils.clamp(Math.atan2(Math.sin(delta), Math.cos(delta)), -.35, .35) - .10;
+      }
     }
-    const focus = shownItem ? shotView : null;
+    shot.second = second ? shotSecond : null;
+    shot.amount = amount;
+    shot.transition = transition;
+    shot.glide = glide;
+    shot.ribbonRotation = tree.rotation.y;
+    shot.holdTime = manual ? visitTime : time;
     flight(time, landing, spot);
-    cameraPath(liveTime, landing, spot, interaction?.angle ?? 0, interaction?.zoom ?? 1, focus);
+    cameraPath(liveTime, landing, spot, interaction?.angle ?? 0, interaction?.zoom ?? 1, shot);
+    let focus = null, focusDepth = 1;
+    if (amount > 0) {
+      const firstDepth = -firstEye.copy(shotFirst.center).applyMatrix4(camera.matrixWorldInverse).z;
+      const secondDepth = second ? -secondEye.copy(shotSecond.center).applyMatrix4(camera.matrixWorldInverse).z : firstDepth;
+      const rack = second ? ease((transition - .025) / .80) : 0;
+      focusDepth = MathUtils.lerp(firstDepth, secondDepth, rack);
+      shotView.center.copy(shotFirst.center);
+      if (second) shotView.center.lerp(shotSecond.center, rack);
+      shotView.size = MathUtils.lerp(first.size, (second ?? first).size, rack);
+      shotView.amount = amount;
+      shotView.depth = focusDepth;
+      shotView.depthBand = second && !glide ? Math.abs(firstDepth - secondDepth) : 0;
+      shotView.featured = first;
+      shotView.secondary = second;
+      shotView.blend = rack;
+      focus = shotView;
+    } else shotView.amount = 0;
     const elevated = ease((camera.matrixWorld.elements[9] - .10) / .40) * (1 - amount);
     const rhythm = rhythmAt(liveTime);
     world.update(liveTime, camera, canvas.height, amount, rhythm);
     meteors.update(liveTime, camera, canvas.height, amount);
     dust.update(liveTime, landing, canvas.height, camera, focus, rhythm.glint, 1 - (portrait ? .28 : .07) * elevated);
-    const focusDepth = focus ? -focalEye.copy(focus.center).applyMatrix4(camera.matrixWorldInverse).z : 1;
     const fireflyTime = liveTime - 7 * ease((liveTime - 9.5) / 11.5);
     fireflies.update(fireflyTime, landing, canvas.height, amount, focusDepth);
-    ribbon.update(liveTime, landing, camera.aspect, amount, focusDepth);
+    ribbonGlide.amount = glide ? Math.sin(Math.PI * transition) : 0;
+    ribbonGlide.direction = glide && glide[1] < glide[0] ? -1 : 1;
+    ribbonGlide.progress = glide
+      ? MathUtils.clamp(MathUtils.lerp(glide[0], glide[1], transition) + .052 * ribbonGlide.direction, 0, 1)
+      : 0;
+    ribbon.update(liveTime, landing, camera.aspect, amount, focusDepth, ribbonGlide);
     const impact = star.update(liveTime, landing, camera, spot, portrait);
-    bloomPass.strength = .72 * (1 - .70 * amount) * (1 - (portrait ? .53 : .12) * elevated) + .18 * impact;
-    const memoryWave = elapsedAfterEnd >= 12 ? elapsedAfterEnd % 12 : -1;
-    ornaments.update(liveTime, shownItem, amount, !manual, focusDepth, memoryWave);
-    rings.update(liveTime, camera, canvas.height, amount);
+    const portraitWide = portrait ? .25 * ease((liveTime - 9.5) / 3) * (1 - amount) : 0;
+    bloomPass.strength = .72 * (1 - .70 * amount) * (1 - (portrait ? .53 : .12) * elevated) * (1 - portraitWide) + .18 * impact;
+    const memoryWave = elapsedAfterEnd >= 12 ? elapsedAfterEnd % 12 : time >= 21.2 && time < 23.3 ? time - 21.2 : -1;
+    const orb = first.kind === 'orb' ? first : second?.kind === 'orb' ? second : null;
+    const featuredAmount = orb === first ? 1 - (focus?.blend ?? 0) : (focus?.blend ?? 0);
+    ornaments.update(liveTime, amount > 0 ? orb ?? first : null, amount, !manual, focusDepth, memoryWave, { featuredAmount });
+    journey.update(liveTime, camera, canvas.height, focus, memoryWave);
     telemetry.beat = rhythm.beat;
     telemetry.yaw = (MathUtils.radToDeg(Math.atan2(camera.position.x, camera.position.z)) + 360) % 360;
     telemetry.pitch = MathUtils.radToDeg(Math.asin(MathUtils.clamp(camera.matrixWorld.elements[9], -1, 1)));
-    overlay.update(time, manual ? amount : 0, liveTime, telemetry);
+    const signature = manual ? 0 : ease((time - 23.05) / .4) * (1 - ease((time - 24.12) / .40));
+    overlay.update(time, manual ? amount : 0, liveTime, telemetry, { closeAmount: amount, signature });
     if (time >= duration && captureSession) void finishRecording(true);
 
     if (meter) {

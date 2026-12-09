@@ -142,11 +142,12 @@ export function createCrystalStar(scene) {
       form.rotation.set(.14 * Math.cos(time * .79), .32 * Math.sin(time * .91), -.08 + .10 * Math.sin(time * 1.32));
       const flash = Math.max(0, 1 - Math.abs(time - .8) / .19, 1 - Math.abs(time - 1.6) / .19);
       const hit = ease((time - landing + .018) / .076) * (1 - ease((time - landing + .005) / .4));
+      const canopyFlash = time >= 14.5 && time <= 14.8 ? 1 - ease((time - 14.5) / .3) : 0;
       const opened = ease((time - landing + .015) / .19);
       const radius = (.56 + opened * .41) * (1 + flash * .50 + hit * .24);
       uniforms.reach.value = Math.min(1.22, radius * starlight(time));
-      uniforms.intensity.value = .51 + flash * .45 + opened * .46 + hit * .9;
-      form.material.uniforms.light.value = 1 + .37 * flash + .30 * hit;
+      uniforms.intensity.value = (.51 + flash * .45 + opened * .46 + hit * .9) * (1 + .6 * canopyFlash);
+      form.material.uniforms.light.value = (1 + .37 * flash + .30 * hit) * (1 + .6 * canopyFlash);
       root.scale.setScalar((portrait ? 1.19 : 1) * (1 + .04 * hit));
       return hit;
     },

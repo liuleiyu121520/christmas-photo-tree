@@ -72,6 +72,9 @@ export function createRibbon(group, reflections) {
     clock: { value: 0 },
     focus: { value: 0 },
     focusDepth: { value: 1 },
+    glide: { value: 0 },
+    glideProgress: { value: 0 },
+    glideDirection: { value: 1 },
   };
 
   function make(parent, mirror) {
@@ -81,7 +84,7 @@ export function createRibbon(group, reflections) {
       vertexShader: `
         attribute vec3 before, after;
         attribute vec2 edge;
-        uniform float viewportAspect, progress, reflected, clock, focus, focusDepth;
+        uniform float viewportAspect, progress, reflected, clock, focus, focusDepth, glide;
         varying vec2 coords;
         varying float front, silhouette, softness;
         vec3 surface(vec3 p) {
@@ -113,13 +116,14 @@ export function createRibbon(group, reflections) {
           softness = smoothstep(.08,.90,abs(depth-focusDepth)/max(.12,focusDepth)) * closeView;
           float halfWidth = mix(4.5,7.6,front) * taper * mix(1.,1.8,reflected);
           halfWidth *= mix(1.,apparentWidth,closeView) * (1.+softness*.38);
+          halfWidth *= 1. + .48 * glide * (1. - reflected);
           clip.xy += normal * edge.y * (2. * halfWidth / 1080.) * clip.w;
           coords = edge;
           gl_Position = clip;
         }
       `,
       fragmentShader: `
-        uniform float progress, clock, reflected, focus;
+        uniform float progress, clock, reflected, focus, glide, glideProgress, glideDirection;
         varying vec2 coords;
         varying float front, silhouette, softness;
         void main() {
@@ -137,9 +141,15 @@ export function createRibbon(group, reflections) {
           float lit = mix(.35,1.,front) * mix(.34,1.,silhouette);
           float lead = 1. - smoothstep(0., .030, progress - coords.x);
           lit = mix(lit, .98, lead*lead);
+          float trailDistance = (glideProgress - coords.x) * glideDirection;
+          float trail = smoothstep(-.027, .006, trailDistance) * exp(-max(0.,trailDistance) * 8.)
+            * (1. - smoothstep(.14,.23,trailDistance));
+          float glideLight = glide * trail * (1. - reflected);
           float alpha = (core*(.96-softness*.28) + glow*(.145+.22*focus)) * mix(lit,max(lit,.57),focus);
           vec3 hue = mix(vec3(.24,.46,.75),vec3(.83,.93,1.06),core);
-          hue *= 1.04 + light * (.70 + .83 * front);
+          hue *= (1.04 + light * (.70 + .83 * front)) * (1. + .8 * glideLight);
+          alpha *= 1. + .6 * glideLight;
+          alpha += .27 * glow * glideLight;
           float foundation = mix(1.0 - .83 * smoothstep(2.55,3.6,clock),1.0,smoothstep(-.035,.006,coords.x));
           alpha *= foundation;
           if (reflected > .5) {
@@ -159,7 +169,7 @@ export function createRibbon(group, reflections) {
   const ribbon = make(group, false);
   const reflection = make(reflections, true);
   return {
-    update(time, landing, aspect, focus = 0, focusDepth = 1) {
+    update(time, landing, aspect, focus = 0, focusDepth = 1, glide = null) {
       if (landing !== currentLanding) {
         updateGround(landing);
         currentLanding = landing;
@@ -169,6 +179,9 @@ export function createRibbon(group, reflections) {
       uniforms.clock.value = time;
       uniforms.focus.value = focus;
       uniforms.focusDepth.value = focusDepth;
+      uniforms.glide.value = glide?.amount ?? 0;
+      uniforms.glideProgress.value = glide?.progress ?? 0;
+      uniforms.glideDirection.value = glide?.direction ?? 1;
       ribbon.material.depthTest = focus > .05;
       ribbon.visible = reflection.visible = time > ribbonGroundStart;
     },

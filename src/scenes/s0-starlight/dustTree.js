@@ -68,6 +68,87 @@ function placeBranchTip(target, offset, hero, random) {
   ], offset);
 }
 
+// The branch generator is shared with the dust so every thread starts at a real tip.
+export function getHangPoints(count, seed, occupied = []) {
+  const branches = makeBranches(rng(Number(seed) + 772));
+  const random = rng(Number(seed) + 2911);
+  const weights = [12, 12, 11, 10, 9, 8, 7, 7, 6, 6];
+  const targets = weights.map(weight => Math.floor(count * weight / 88));
+  let remainder = count - targets.reduce((sum, value) => sum + value, 0);
+  const fractions = weights.map((weight, layer) => ({ layer, fraction: count * weight / 88 - targets[layer] }))
+    .sort((a, b) => b.fraction - a.fraction || a.layer - b.layer);
+  for (const { layer } of fractions) {
+    if (remainder-- <= 0) break;
+    targets[layer]++;
+  }
+  const blocked = occupied.map(item => {
+    const center = item.center ?? item;
+    return Array.isArray(center) ? new Vector3().fromArray(center) : new Vector3(center.x, center.y, center.z);
+  });
+  const placed = [];
+  const layerCandidates = [];
+  for (let layer = 0; layer < levels; layer++) {
+    const candidates = branches[layer].map(branch => {
+      const angle = branch.angle + branch.sweep;
+      const normal = [Math.sin(angle), 0, Math.cos(angle)];
+      const reach = .135 + random() * .015;
+      const lineLength = .16 + random() * .06;
+      const anchor = [
+        normal[0] * branch.length,
+        branch.y - layerHeight * .40 + branch.offset * 1.13,
+        normal[2] * branch.length,
+      ];
+      const center = [
+        anchor[0] + normal[0] * reach,
+        anchor[1] - Math.sqrt(lineLength ** 2 - reach ** 2) - .14,
+        anchor[2] + normal[2] * reach,
+      ];
+      return { center, anchor, normal, lineLength, layer, angle };
+    });
+    layerCandidates.push(candidates);
+    let best = [];
+    for (let attempt = 0; attempt < 64 && best.length < targets[layer]; attempt++) {
+      const selected = [];
+      const rotation = random() * tau;
+      for (let slot = 0; slot < targets[layer]; slot++) {
+        const bearing = rotation + tau * slot / targets[layer];
+        const options = candidates.filter(candidate => !selected.includes(candidate))
+          .map(candidate => ({
+            candidate,
+            separation: Math.abs(Math.atan2(Math.sin(candidate.angle - bearing), Math.cos(candidate.angle - bearing))),
+          }))
+          .sort((a, b) => a.separation - b.separation);
+        for (const { candidate } of options) {
+          const center = new Vector3().fromArray(candidate.center);
+          if ([...blocked, ...placed.map(item => item.point), ...selected.map(item => item.point)]
+            .some(other => center.distanceToSquared(other) < .35 ** 2)) continue;
+          candidate.point = center;
+          selected.push(candidate);
+          break;
+        }
+      }
+      if (selected.length > best.length) best = selected;
+    }
+    placed.push(...best);
+  }
+  // Dense ornaments near the crown can leave too little room for a full upper layer.
+  // Fill any remaining slots on lower layers where the same clearance is available.
+  for (const candidates of layerCandidates) {
+    if (placed.length >= count) break;
+    const layer = candidates[0].layer;
+    for (const candidate of candidates) {
+      if (placed.length >= count || placed.filter(item => item.layer === layer).length >= 12) break;
+      if (placed.includes(candidate)) continue;
+      const point = new Vector3().fromArray(candidate.center);
+      if ([...blocked, ...placed.map(item => item.point)]
+        .some(other => point.distanceToSquared(other) < .35 ** 2)) continue;
+      candidate.point = point;
+      placed.push(candidate);
+    }
+  }
+  return placed.map(({ point, ...item }) => item);
+}
+
 function dustSources(count, random) {
   const first = Math.round(count * 64 / 240);
   const second = Math.round(count * 144 / 240);
@@ -350,7 +431,7 @@ export function createDustTree(tree, reflections, { photos, textures, seed, comp
       common.focusAmount.value = focus?.amount ?? 0;
       const pitch = camera.matrixWorld.elements[9];
       const overhead = ease((pitch - startOverhead) / (fullOverhead - startOverhead))
-        * ease((time - 25.5) / 1.5) * (1 - common.focusAmount.value);
+        * ease((time - 28) / 1.5) * (1 - common.focusAmount.value);
       common.overheadGrade.value = overhead;
       geometry.setDrawRange(0, overhead > .001 ? canopyEnd : count);
       if (focus?.amount > 0) {

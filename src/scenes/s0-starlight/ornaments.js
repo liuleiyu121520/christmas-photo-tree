@@ -121,14 +121,11 @@ function photoMaterial(texture) {
         float sphere = sqrt(max(0.0, 1.0 - radius * radius));
         float rim = pow(radius, 6.0);
         float highlight = (1.0 - smoothstep(.09, .19 + .28 * vDefocus, length(p - vec2(-.34, .43)))) * (1.0 - .75 * vDefocus);
-        float featured = vFeatured * smoothstep(23.5, 23.9, time) * (1.0 - smoothstep(25.5, 25.85, time)) * memories;
-        float elapsed = time - 23.5 - max(0.0, vRank) * .06;
-        float pulse = step(0.0, vRank) * smoothstep(0.0, .06, elapsed)
-          * (1.0 - smoothstep(.36, .42, elapsed)) * memories;
+        float featured = vFeatured * smoothstep(23.0, 23.5, time) * (1.0 - smoothstep(24.3, 24.8, time)) * memories;
         float filled = step(vCaptureAt, time);
         vec3 emptyGlass = vec3(.10, .19, .27) * (.48 + .18 * sphere);
         vec3 glass = mix(emptyGlass, photograph * (.77 + .23 * sphere), filled)
-          * (1.0 + featured * .25 + pulse * .60);
+          * (1.0 + featured * .25);
         glass += vec3(.52, .69, .85) * rim * (.70 + featured * .20) + vec3(1.55) * highlight;
         glass *= 1.0 + captureFlash;
         float waveProgress = clamp((memoryWave - vWaveRank * .05) / .3, 0.0, 1.0);
@@ -145,7 +142,7 @@ function makeFocusedPhoto(root) {
   const material = new ShaderMaterial({
     uniforms: {
       image: { value: null }, center: { value: new Vector3() }, size: { value: .2 },
-      alpha: { value: 0 }, aspect: { value: 1 }, time: { value: 0 }, highlight: { value: 1 },
+      alpha: { value: 0 }, aspect: { value: 1 }, time: { value: 0 }, highlight: { value: 1 }, blur: { value: 0 },
     },
     transparent: true,
     depthTest: false,
@@ -163,7 +160,7 @@ function makeFocusedPhoto(root) {
     `,
     fragmentShader: `
       uniform sampler2D image;
-      uniform float alpha, aspect, time, highlight;
+      uniform float alpha, aspect, time, highlight, blur;
       varying vec2 vUv;
       void main() {
         vec2 p = (vUv - .5) * vec2(2.08, 3.08);
@@ -183,7 +180,7 @@ function makeFocusedPhoto(root) {
         vec2 photoUv = p / 1.64 + .5;
         if (aspect > 1.) photoUv.x = (photoUv.x - .5) / aspect + .5;
         else photoUv.y = (photoUv.y - .5) * aspect + .5;
-        vec3 photograph = texture2D(image, clamp(photoUv,0.,1.)).rgb;
+        vec3 photograph = texture2D(image, clamp(photoUv,0.,1.), blur * 5.).rgb;
         float luminance = dot(photograph, vec3(.2126,.7152,.0722));
         photograph = clamp(mix(vec3(luminance), photograph, 1.20) * 1.08,0.,1.);
         float imageMask = 1. - smoothstep(.805,.837,r);
@@ -191,7 +188,7 @@ function makeFocusedPhoto(root) {
         float fresnel = smoothstep(.70,.98,r);
         float rim = exp(-pow((r-.928)*29.,2.));
         float reflection = exp(-pow((r-.82)*58.,2.)) * smoothstep(.02,.48,-p.x) * smoothstep(-.06,.37,p.y);
-        float specular = 1. - smoothstep(.055,.115,length(p-vec2(-.32,.46)));
+        float specular = (1. - smoothstep(.055,.115 + .22 * blur,length(p-vec2(-.32,.46)))) * (1. - .6 * blur);
         float streak = exp(-pow((p.y + .53 + .10*sin(p.x*4. + time*.12))*42.,2.))
           * (1.-smoothstep(.52,.87,abs(p.x))) * (1.-smoothstep(.72,.92,r));
         float flecks = pow(max(0.,sin(p.x*92.+time*.37)*sin(p.x*57.-time*.29)),25.)
@@ -200,7 +197,7 @@ function makeFocusedPhoto(root) {
         glass += vec3(.30,.49,.66) * fresnel * .46 + vec3(.70,.85,1.) * rim * .60;
         glass += vec3(.75,.90,1.) * reflection*.75 + vec3(1.35,1.45,1.52)*specular*.90;
         glass += vec3(.43,.70,.98) * (streak*.23 + flecks*.16);
-        gl_FragColor = vec4(glass, alpha * (1.-smoothstep(.975,1.0,r)));
+        gl_FragColor = vec4(glass, alpha * (1.-smoothstep(.975 - .26 * blur,1.0,r)));
       }
     `,
   });
@@ -361,11 +358,14 @@ export function createOrnaments(group, { photos, textures, seed = 2026 }) {
       placement.center[2] = Math.sin(placement.angle) * radius;
     }
     return {
-      ...placement, id: index, photo, size: .20, color: [1, 1, 1], featured: index === 0,
-      captureAt: Math.min(20.8, 18.3 + 2.5 * index / 31 + .012 * Math.sin(index * 2.1)),
+      ...placement, id: index, photo, size: .20, color: [1, 1, 1], featured: index === 0, kind: 'orb',
+      captureAt: 0,
       tile: [photo.col / perRow, 1 - (photo.row + 1) / perRow, 1 / perRow, 1 / perRow],
     };
   });
+  [...photoItems].sort((a, b) =>
+    b.center[1] + .28 * Math.sin(b.id * 2.1) - a.center[1] - .28 * Math.sin(a.id * 2.1))
+    .forEach((item, rank) => { item.captureAt = 17 + 3.5 * rank / (photoItems.length - 1); });
   const hero = photoItems[0];
   [...photoItems].sort((a, b) => a.center[1] - b.center[1])
     .forEach((item, rank) => { item.waveRank = rank; });
@@ -423,12 +423,14 @@ export function createOrnaments(group, { photos, textures, seed = 2026 }) {
   baubleMesh.frustumCulled = false;
   root.add(baubleMesh);
   materials.push(baubleShader);
+  const occupied = [...photoItems, ...baubles];
 
   for (const [count, phase, lines, color] of [
     [8, 2.05, bellLines, '#e5bd72'],
     [14, 3.21, snowflakeLines, '#c9e4f4'],
   ]) {
     const items = Array.from({ length: count }, (_, index) => makePlacement(index, phase));
+    occupied.push(...items.map(item => ({ ...item, size: .18 })));
     const material = lineMaterial(color, count === 8);
     const mesh = new LineSegments(lineGeometry(items, lines), material);
     mesh.frustumCulled = false;
@@ -441,20 +443,25 @@ export function createOrnaments(group, { photos, textures, seed = 2026 }) {
   return {
     hero,
     items: photoItems,
+    occupied,
     ready,
     preparePhoto,
-    update(time, shotItem = null, focusAmount = 0, automatic = true, focusDepth = 0, memoryWave = -1) {
+    update(time, shotItem = null, focusAmount = 0, automatic = true, focusDepth = 0, memoryWave = -1, secondary = null) {
       currentTime = time;
       for (const material of materials) {
         material.uniforms.time.value = time;
         if (material.uniforms.focus) material.uniforms.focus.value = focusAmount;
         if (material.uniforms.focusDepth) material.uniforms.focusDepth.value = focusDepth;
       }
-      const selected = shotItem ?? hero;
+      const primary = photoItems.includes(shotItem) ? shotItem : null;
+      const secondaryItem = photoItems.includes(secondary?.item) ? secondary.item : null;
+      const selected = primary ?? secondaryItem ?? (shotItem ? null : hero);
       const amount = Math.max(0, Math.min(1, focusAmount));
-      const displayed = selected.texture && time >= selected.captureAt && amount > .001 ? amount : 0;
+      const featuredAmount = secondary?.featuredAmount ?? (secondaryItem && !primary ? secondary.amount : 1) ?? 1;
+      const weight = Math.max(0, Math.min(1, featuredAmount));
+      const displayed = selected?.texture && time >= selected.captureAt && amount > .001 ? amount * weight : 0;
       for (const material of photoMaterials) {
-        material.uniforms.selectedIndex.value = selected.id;
+        material.uniforms.selectedIndex.value = selected?.id ?? -1;
         material.uniforms.selectedMix.value = displayed;
         material.uniforms.memories.value = automatic ? 1 : 0;
         material.uniforms.memoryWave.value = memoryWave;
@@ -467,10 +474,11 @@ export function createOrnaments(group, { photos, textures, seed = 2026 }) {
         uniforms.size.value = selected.size;
         uniforms.alpha.value = displayed;
         uniforms.time.value = time;
+        uniforms.blur.value = Math.max(0, Math.min(1, secondary?.blur ?? (secondary?.featuredAmount === undefined ? 0 : 1 - weight)));
         const image = selected.texture.image;
         uniforms.aspect.value = image.width / image.height;
-        const rise = Math.max(0, Math.min(1, (time - 23.5) / .4));
-        const fade = 1 - Math.max(0, Math.min(1, (time - 25.5) / .35));
+        const rise = Math.max(0, Math.min(1, (time - 23) / .5));
+        const fade = 1 - Math.max(0, Math.min(1, (time - 24.3) / .5));
         uniforms.highlight.value = automatic && selected === hero ? 1 + .25 * rise * fade : 1;
       }
       root.visible = time >= 8;

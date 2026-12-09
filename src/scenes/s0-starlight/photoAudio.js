@@ -1,12 +1,12 @@
 import { rng } from '../../engine/random.js';
 
-const entry = 10.5;
+const entry = 10;
 
-export async function preparePhotoAudio(player, items, seed) {
+export async function preparePhotoAudio(player, items, seed, hangEvents = []) {
   const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   if (!player || !Offline) return null;
   const rate = player.context.sampleRate;
-  const end = items.at(-1).captureAt + .65;
+  const end = Math.max(21.5, ...items.map(item => item.captureAt + .65));
   const mix = new Offline(1, Math.ceil((end - entry) * rate), rate);
   const noise = mix.createBuffer(1, Math.ceil(.9 * rate), rate);
   const samples = noise.getChannelData(0);
@@ -26,6 +26,19 @@ export async function preparePhotoAudio(player, items, seed) {
   wind.connect(pass).connect(air).connect(mix.destination);
   wind.start(0);
 
+  const bloom = 14.5 - entry;
+  for (const frequency of [196, 246.94, 293.66]) {
+    const tone = mix.createOscillator();
+    const volume = mix.createGain();
+    tone.frequency.value = frequency;
+    volume.gain.setValueAtTime(.0001, bloom);
+    volume.gain.exponentialRampToValueAtTime(.005, bloom + .12);
+    volume.gain.exponentialRampToValueAtTime(.0001, bloom + 1.15);
+    tone.connect(volume).connect(mix.destination);
+    tone.start(bloom);
+    tone.stop(bloom + 1.2);
+  }
+
   const pentatonic = [0, 2, 4, 7, 9];
   items.forEach((item, index) => {
     const start = item.captureAt - entry;
@@ -44,6 +57,25 @@ export async function preparePhotoAudio(player, items, seed) {
       tone.stop(start + .45);
     }
   });
+  // Coalesce arrivals in the same 60 fps frame so a dense cluster remains quiet.
+  const tappedFrames = new Set();
+  for (const event of hangEvents) {
+    const arrival = event.time ?? event.hangAt;
+    if (!Number.isFinite(arrival) || arrival < entry || arrival >= end) continue;
+    const frame = Math.floor(arrival * 60);
+    if (tappedFrames.has(frame)) continue;
+    tappedFrames.add(frame);
+    const start = arrival - entry;
+    const tone = mix.createOscillator();
+    const volume = mix.createGain();
+    tone.frequency.value = 1400 + 600 * random();
+    volume.gain.setValueAtTime(.0001, start);
+    volume.gain.exponentialRampToValueAtTime(.003, start + .004);
+    volume.gain.exponentialRampToValueAtTime(.0001, start + .075);
+    tone.connect(volume).connect(mix.destination);
+    tone.start(start);
+    tone.stop(start + .08);
+  }
   const buffer = await mix.startRendering();
   let source;
   function pause() {

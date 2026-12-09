@@ -163,14 +163,15 @@ export function createOverlay(scene, { text = '', name = '', portrait = false } 
   scene.add(greeting);
 
   const cleanName = name.trim();
-  let initialName, closeName;
+  const closeName = makeOverlayMesh(makeCanvas(width, height), 1003);
+  closeName.visible = false;
+  scene.add(closeName);
+  let initialName;
   if (cleanName) {
     const initialCanvas = makeCanvas(width, height);
-    const closeCanvas = makeCanvas(width, height);
     initialName = makeOverlayMesh(initialCanvas, 1002);
-    closeName = makeOverlayMesh(closeCanvas, 1003);
-    initialName.visible = closeName.visible = false;
-    scene.add(initialName, closeName);
+    initialName.visible = false;
+    scene.add(initialName);
   }
 
   const font = new FontFace('S0 Great Vibes', `url("${assetUrl('fonts/GreatVibes-Regular.ttf')}")`);
@@ -179,10 +180,10 @@ export function createOverlay(scene, { text = '', name = '', portrait = false } 
     let signatureTop = Infinity;
     if (cleanName) {
       signatureTop = drawName(initialName.material.uniforms.image.value.image, cleanName, false);
-      drawName(closeName.material.uniforms.image.value.image, cleanName, true);
       initialName.material.uniforms.image.value.needsUpdate = true;
-      closeName.material.uniforms.image.value.needsUpdate = true;
     }
+    drawName(closeName.material.uniforms.image.value.image, cleanName || '小美', true);
+    closeName.material.uniforms.image.value.needsUpdate = true;
     drawGreeting(greetingCanvas, text.trim(), portrait, signatureTop);
     greeting.material.uniforms.image.value.needsUpdate = true;
   });
@@ -190,16 +191,17 @@ export function createOverlay(scene, { text = '', name = '', portrait = false } 
   return {
     ready,
     setTerminalEvents: terminal.setEvents,
-    update(time, interactiveFocus = 0, terminalTime = time, telemetry) {
+    update(time, interactiveFocus = 0, terminalTime = time, telemetry, shot = null) {
       const entrance = ease((time - 8.5) / 1);
-      const departure = (1 - ease((time - 10.5) / .5)) ** 3;
-      const returnFade = ease((time - 26.5) / .8);
+      const departure = (1 - ease((time - 10) / .5)) ** 3;
+      const returnFade = ease((time - 28.8) / .8);
       const interactiveFade = 1 - ease(interactiveFocus);
-      const outroLayout = ease((time - 26.25) / .65);
+      const outroLayout = ease((time - 28.55) / .65);
       const shadeOpacity = .55 * outroLayout * interactiveFade;
       shade.visible = shadeOpacity > .001;
       shade.material.uniforms.opacity.value = shadeOpacity;
-      const codeFade = Math.max(1 - ease((time - 21) / .65), ease((time - 26) / .8)) * interactiveFade;
+      const codeFade = Math.max(1 - ease((time - 22.5) / .65), ease((time - 28) / .8))
+        * interactiveFade * (1 - ease(shot?.closeAmount ?? 0));
       terminal.update(terminalTime, codeFade, telemetry);
       const firstAppearance = entrance * departure;
       const visible = Math.max(firstAppearance, returnFade) * interactiveFade;
@@ -209,18 +211,15 @@ export function createOverlay(scene, { text = '', name = '', portrait = false } 
       greeting.material.uniforms.offset.value = -24 / height * (1 - entrance) - 2 * greetingDrop * outroLayout;
       greeting.material.uniforms.scale.value = 1;
       greeting.material.uniforms.blur.value = 5 * (1 - entrance);
-      if (!cleanName) return;
-      initialName.visible = firstAppearance * interactiveFade > .001;
-      initialName.material.uniforms.opacity.value = firstAppearance * interactiveFade;
-      initialName.material.uniforms.offset.value = -24 / height * (1 - entrance);
-      const heroAlpha = ease((time - 23) / .6) * interactiveFade;
-      const move = ease((time - 25.5) / 1.5);
-      const scale = 1 - (1 - .020 / .035) * move;
-      const target = -.49 - .48 * move - (portrait ? 0 : .015 * outroLayout);
+      const signatureAlpha = Math.max(firstAppearance, returnFade) * interactiveFade;
+      if (initialName) {
+        initialName.visible = signatureAlpha > .001;
+        initialName.material.uniforms.opacity.value = signatureAlpha;
+        initialName.material.uniforms.offset.value = -24 / height * (1 - entrance);
+      }
+      const heroAlpha = (shot?.signature ?? (ease((time - 23) / .6) * (1 - ease((time - 24.3) / .5)))) * interactiveFade;
       closeName.visible = heroAlpha > .001;
       closeName.material.uniforms.opacity.value = heroAlpha;
-      closeName.material.uniforms.scale.value = scale;
-      closeName.material.uniforms.offset.value = target - (-.85 + .36 * scale);
     },
   };
 }
