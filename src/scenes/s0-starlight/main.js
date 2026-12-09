@@ -5,10 +5,11 @@ import { loadPhotos } from '../../engine/loadPhotos.js';
 import { readParams } from '../../engine/params.js';
 import { createStage } from '../../engine/stage.js';
 import { createSceneTimeline } from '../../engine/timeline.js';
-import { cameraTurn, createCameraPath, ease, filmDuration as duration, flight, glideRange, greetingReturn, orbit, orbitResumeIntegral, power2, treeTime } from './camera.js';
+import { createCameraPath, ease, filmDuration as duration, flight, glideRange, greetingReturn, maxAimHeight, minAimHeight, orbit, power2, treeTime } from './camera.js';
 import { createCrystalStar } from './crystalStar.js';
 import { createDustTree } from './dustTree.js';
 import { createFireflies } from './fireflies.js';
+import { createInteraction } from './interaction.js';
 import { createMeteors } from './meteors.js';
 import { createOrnaments } from './ornaments.js';
 import { createOverlay } from './overlay.js';
@@ -25,7 +26,7 @@ const targetLanding = 7.6;
 const params = readParams();
 const portrait = new URLSearchParams(location.search).get('ratio') === '9:16';
 const ratio = portrait ? '9:16' : '16:9';
-const interactive = !params.record && params.t === null;
+const interactive = !params.record && (params.t === null || params.debug);
 
 async function prepareMusic() {
   const player = window.AudioContext || window.webkitAudioContext ? await loadMusic() : null;
@@ -39,118 +40,6 @@ async function prepareMusic() {
   const typicalBeat = intervals[intervals.length >> 1] || .6;
   const bpm = player?.bpm ?? Math.round(60 / typicalBeat);
   return { player, landing, bpm, rhythmAt: createRhythm(musicEntry, landing, beats, player?.duration) };
-}
-
-function createInteraction(canvas, onPick, onSwipe) {
-  const pointers = new Map();
-  let angle = 0, zoom = 1, speed = 0, impulse = 0, zoomTarget = 1;
-  let moved = false, previousMove = 0, locked = false;
-  let orbitOffset = 0, lastOrbitTime = 0, lastFrame, releasedAt;
-
-  function constrain(value) {
-    zoomTarget = MathUtils.clamp(value, .75, 1.25);
-  }
-  function span() {
-    const [a, b] = pointers.values();
-    return Math.hypot(a.x - b.x, a.y - b.y);
-  }
-  canvas.addEventListener('pointerdown', event => {
-    if (event.button !== 0) return;
-    if (pointers.size === 0) {
-      moved = false;
-      impulse = 0;
-      previousMove = event.timeStamp;
-    } else {
-      moved = true;
-    }
-    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY });
-    canvas.setPointerCapture(event.pointerId);
-    speed = 0;
-  });
-  canvas.addEventListener('pointermove', event => {
-    const point = pointers.get(event.pointerId);
-    if (!point) return;
-    const px = event.clientX - point.x;
-    const before = pointers.size > 1 ? span() : 0;
-    point.x = event.clientX;
-    point.y = event.clientY;
-    if (locked) {
-      if (Math.hypot(point.x - point.startX, point.y - point.startY) > 4) moved = true;
-      return;
-    }
-    if (pointers.size > 1) {
-      const distance = span();
-      if (before > 0 && distance > 0) constrain(zoomTarget * before / distance);
-    } else {
-      if (!moved && Math.hypot(point.x - point.startX, point.y - point.startY) > 4) moved = true;
-      if (moved) {
-        const delta = -px * .006;
-        impulse += delta;
-        speed = MathUtils.clamp(delta * 1000 / Math.max(12, event.timeStamp - previousMove), -4, 4);
-      }
-    }
-    previousMove = event.timeStamp;
-  });
-  function release(event) {
-    const point = pointers.get(event.pointerId);
-    if (!point) return;
-    pointers.delete(event.pointerId);
-    if (pointers.size || event.timeStamp - previousMove > 120) speed = 0;
-    if (!pointers.size && moved && !locked) releasedAt = event.timeStamp / 1000;
-    if (event.type !== 'pointerup' || pointers.size) return;
-    if (!moved) onPick(event);
-    else if (locked && event.pointerType === 'touch') {
-      const dx = event.clientX - point.startX;
-      if (Math.abs(dx) > 36 && Math.abs(dx) > 1.4 * Math.abs(event.clientY - point.startY)) onSwipe(dx < 0 ? 1 : -1);
-    }
-  }
-  canvas.addEventListener('pointerup', release);
-  canvas.addEventListener('pointercancel', release);
-  canvas.addEventListener('lostpointercapture', release);
-  canvas.addEventListener('wheel', event => {
-    event.preventDefault();
-    if (locked) return;
-    const units = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? canvas.clientHeight : 1;
-    constrain(zoomTarget * Math.exp(event.deltaY * units * .0013));
-  }, { passive: false });
-
-  return {
-    get angle() { return angle + orbitOffset; },
-    get zoom() { return zoom; },
-    lock(value) {
-      if (value && !locked) {
-        impulse = speed = 0;
-        zoomTarget = zoom;
-      }
-      locked = value;
-    },
-    update(dt, now, time) {
-      let auto = 1;
-      if (pointers.size && !locked) auto = 0;
-      else if (releasedAt !== undefined && lastFrame !== undefined && now > lastFrame) {
-        const restart = releasedAt + 3;
-        auto = (orbitResumeIntegral(now - restart) - orbitResumeIntegral(lastFrame - restart)) / (now - lastFrame);
-        if (lastFrame >= restart + 1.5) releasedAt = undefined;
-      }
-      orbitOffset -= (cameraTurn(time) - cameraTurn(lastOrbitTime)) * (1 - auto);
-      lastOrbitTime = time;
-      lastFrame = now;
-      if (locked) return;
-      angle += impulse;
-      impulse = 0;
-      if (!pointers.size) {
-        angle += speed * dt;
-        speed *= Math.exp(-5.8 * dt);
-      }
-      zoom = MathUtils.damp(zoom, zoomTarget, 10, dt);
-    },
-    reset() {
-      angle = speed = impulse = 0;
-      zoom = zoomTarget = 1;
-      orbitOffset = lastOrbitTime = 0;
-      lastFrame = releasedAt = undefined;
-    },
-  };
 }
 
 function button(parent, text, className = '') {
@@ -269,23 +158,71 @@ async function run() {
   const shot = { amount: 0, first: shotFirst, second: null, hero, top };
   const ribbonGlide = { amount: 0, progress: 0, direction: 1 };
   const automaticGlide = glideRange(nearby, top);
-  let clickShot;
-  const interaction = interactive ? createInteraction(canvas, event => {
+  const viewFrame = { basePitch: 0, baseHeight: 2.4, worldSpan: 8 };
+  let clickShot, sound = false, captureSession, captureStart, played = 0, endedAt;
+  let arming = false, captureArmed = false, captureClosing = false;
+  const orbitEnabled = () => interactive && !captureArmed && !captureSession && !captureClosing;
+
+  const hint = interactive ? document.createElement('p') : null;
+  if (hint) {
+    hint.className = 's0-orbit-hint';
+    hint.id = 's0-orbit-hint';
+    const touch = compact || window.matchMedia('(pointer: coarse)').matches;
+    hint.classList.toggle('s0-orbit-hint-touch', touch);
+    hint.textContent = touch ? '单指旋转 · 双指缩放 · 双击复位' : '拖动旋转 · 滚轮缩放 · 右键平移 · 双击复位';
+    viewport.append(hint);
+    canvas.setAttribute('aria-describedby', hint.id);
+  }
+  const dismissHint = () => hint?.classList.add('s0-orbit-hint-dismissed');
+
+  function castAt(x, y) {
     const bounds = canvas.getBoundingClientRect();
-    cursor.set(2 * (event.clientX - bounds.left) / bounds.width - 1, 1 - 2 * (event.clientY - bounds.top) / bounds.height);
+    cursor.set(2 * (x - bounds.left) / bounds.width - 1, 1 - 2 * (y - bounds.top) / bounds.height);
     ray.setFromCamera(cursor, camera);
+  }
+  function pickPhoto() {
     const hits = [journey.pick(ray), ornaments.pick(ray)].filter(Boolean);
     hits.sort((a, b) => pickCenter.fromArray(a.center).applyMatrix4(tree.matrixWorld).distanceToSquared(camera.position)
       - pickCenter.fromArray(b.center).applyMatrix4(tree.matrixWorld).distanceToSquared(camera.position));
-    const item = hits[0];
-    if (item && !captureSession) void visitPhoto(item);
-    else if (clickShot) leavePhoto();
-    else if (!sound && shotView.amount < .1) {
-      void restart();
+    return hits[0];
+  }
+  function anchorHeight(x, y) {
+    castAt(x, y);
+    if (ray.ray.distanceSqToPoint(spot) < .26 ** 2) {
+      return MathUtils.clamp(spot.y, minAimHeight, maxAimHeight);
     }
-  }, switchPhoto) : null;
+    const item = pickPhoto();
+    if (item) return MathUtils.clamp(item.center[1], minAimHeight, maxAimHeight);
+    // Empty pixels use the vertical plane through the tree that faces the orbiting camera.
+    const { origin, direction } = ray.ray;
+    const along = direction.x * origin.x + direction.z * origin.z;
+    if (along >= -.0001) return viewFrame.baseHeight;
+    const distance = -(origin.x ** 2 + origin.z ** 2) / along;
+    return MathUtils.clamp(origin.y + direction.y * distance, minAimHeight, maxAimHeight);
+  }
+  const interaction = interactive ? createInteraction(canvas, {
+    enabled: orbitEnabled,
+    readView: () => ({
+      basePitch: viewFrame.basePitch, baseHeight: viewFrame.baseHeight,
+      worldPerPixel: viewFrame.worldSpan / Math.max(1, canvas.clientHeight),
+    }),
+    anchorHeight,
+    onDrag: dismissHint,
+    onReset: leavePhoto,
+    onSwipe: switchPhoto,
+    onPick(event) {
+      castAt(event.clientX, event.clientY);
+      const item = pickPhoto();
+      if (!item) return false;
+      void visitPhoto(item);
+      return true;
+    },
+    onBlank() {
+      if (clickShot) leavePhoto();
+      else if (!sound && params.t === null && shotView.amount < .1 && !interaction.view) void restart();
+    },
+  }) : null;
 
-  let sound = false, captureSession, captureStart, played = 0, endedAt, arming = false, captureClosing = false;
   const audioCues = [
     [.8, playChime],
     [1.6, playChime],
@@ -361,8 +298,12 @@ async function run() {
     void visitPhoto(available[(index + direction + available.length) % available.length]);
   }
   if (interactive) window.addEventListener('keydown', event => {
-    if (!clickShot || event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.key === 'Escape') leavePhoto();
+    if (!orbitEnabled() || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key.toLowerCase() === 'r' && !event.repeat) {
+      interaction.restore();
+      leavePhoto();
+    } else if (!clickShot) return;
+    else if (event.key === 'Escape') leavePhoto();
     else if (event.key === 'ArrowLeft') switchPhoto(-1);
     else if (event.key === 'ArrowRight') switchPhoto(1);
     else return;
@@ -396,6 +337,7 @@ async function run() {
     } finally {
       if (captureSession === session) clearRecording();
       captureClosing = false;
+      viewport.classList.toggle('can-orbit', orbitEnabled());
       if (interactive && timeline.time() < duration) timeline.play();
     }
   }
@@ -403,6 +345,12 @@ async function run() {
   async function restart({ capture = false } = {}) {
     if (arming || captureSession || captureClosing) return;
     arming = true;
+    captureArmed = capture;
+    if (capture) {
+      dismissHint();
+      viewport.classList.toggle('can-orbit', false);
+      interaction?.reset();
+    }
     status.textContent = '';
     closePhotoVisit(false);
     try {
@@ -412,7 +360,6 @@ async function run() {
       sound = Boolean(player);
       played = 0;
       endedAt = undefined;
-      interaction?.reset();
       if (capture) {
         timeline.pause(0);
         // Make the first captured canvas frame the still cover at time zero.
@@ -424,6 +371,7 @@ async function run() {
         void session.finished.catch(error => {
           if (captureSession === session) {
             clearRecording();
+            viewport.classList.toggle('can-orbit', orbitEnabled());
             status.textContent = error.message;
             if (interactive) timeline.play();
           }
@@ -439,16 +387,15 @@ async function run() {
       status.textContent = error.message;
     } finally {
       arming = false;
+      captureArmed = false;
+      viewport.classList.toggle('can-orbit', orbitEnabled());
     }
   }
 
-  if (interactive) {
+  if (interactive && params.t === null) {
     const replay = button(controls, '重播', 's0-replay');
     replay.addEventListener('click', () => restart());
   }
-  if (params.record && params.t === null) canvas.addEventListener('click', () => {
-    if (!sound && !viewport.querySelector('dialog')) void restart();
-  });
 
   let meter, count = 0, from;
   const telemetry = { points: dust.count, photos: assets.photos.length, bpm, beat: 0, yaw: 0, pitch: 0 };
@@ -470,7 +417,7 @@ async function run() {
     if (captureSession && !captureClosing) timeline.time(MathUtils.clamp(now - captureStart, 0, duration));
     const time = timeline.time();
     if (time < duration || captureSession) endedAt = undefined;
-    else if (interactive) endedAt ??= now;
+    else if (interactive && params.t === null) endedAt ??= now;
     const elapsedAfterEnd = endedAt === undefined ? 0 : now - endedAt;
     const liveTime = time + elapsedAfterEnd;
     if (sound) {
@@ -505,7 +452,7 @@ async function run() {
       second = nearby;
       transition = ease((time - 24.3) / .5);
     }
-    interaction?.lock(manual || amount > .03);
+    interaction?.lock(!orbitEnabled() || manual);
     interaction?.update(dt, now, liveTime);
 
     tree.rotation.y = reflections.rotation.y = -.067 * orbit(treeTime(liveTime), landing);
@@ -521,13 +468,15 @@ async function run() {
       }
     }
     shot.second = second ? shotSecond : null;
+    shot.manual = manual;
     shot.amount = amount;
     shot.transition = transition;
     shot.glide = glide;
     shot.ribbonRotation = tree.rotation.y;
     shot.holdTime = manual ? visitTime : time;
     flight(time, landing, spot);
-    cameraPath(liveTime, landing, spot, interaction?.angle ?? 0, interaction?.zoom ?? 1, shot);
+    const view = orbitEnabled() ? interaction.view : null;
+    cameraPath(liveTime, landing, spot, 0, 1, shot, view, interactive ? viewFrame : null);
     let focus = null, focusDepth = 1;
     if (amount > 0) {
       const firstDepth = -firstEye.copy(shotFirst.center).applyMatrix4(camera.matrixWorldInverse).z;
@@ -572,6 +521,7 @@ async function run() {
     telemetry.beat = rhythm.beat;
     telemetry.yaw = (MathUtils.radToDeg(Math.atan2(camera.position.x, camera.position.z)) + 360) % 360;
     telemetry.pitch = MathUtils.radToDeg(Math.asin(MathUtils.clamp(camera.matrixWorld.elements[9], -1, 1)));
+    if (params.debug) telemetry.radius = Math.hypot(camera.position.x, camera.position.z);
     const signature = manual ? 0 : ease((time - 23.05) / .4) * (1 - ease((time - 24.12) / .40));
     overlay.update(time, manual ? amount : 0, liveTime, telemetry, { closeAmount: amount, signature });
     if (time >= duration && captureSession) void finishRecording(true);

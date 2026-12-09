@@ -2,7 +2,25 @@
   touch-action: none;
   cursor: grab;
 }
-.s0-starlight.can-orbit > canvas:active { cursor: grabbing; }
+.s0-starlight.can-orbit > canvas.s0-grabbing { cursor: grabbing; }
+.s0-starlight .s0-orbit-hint {
+  position: absolute;
+  bottom: max(.8rem, env(safe-area-inset-bottom));
+  left: max(.8rem, env(safe-area-inset-left));
+  margin: 0;
+  color: #9fe8ff;
+  font: 400 clamp(.64rem, 1.1cqw, .80rem) "SF Mono", Menlo, monospace;
+  pointer-events: none;
+  opacity: .45;
+  animation: s0-orbit-hint-fade .35s ease 4s forwards;
+  transition: opacity .20s ease;
+}
+.s0-starlight .s0-orbit-hint-touch { bottom: max(1.35rem, env(safe-area-inset-bottom)); }
+.s0-starlight .s0-orbit-hint-dismissed {
+  opacity: 0;
+  animation: none;
+}
+@keyframes s0-orbit-hint-fade { to { opacity: 0; } }
 .s0-starlight .s0-replay {
   position: absolute;
   right: max(.8rem, env(safe-area-inset-right));

@@ -81,6 +81,44 @@ const journeyViews = [
   [29.34, 27.5, 40, 38, 2.4, 35, 35],
 ];
 const up = new Vector3(0, 1, 0);
+export const minPitch = MathUtils.degToRad(-5);
+export const maxPitch = MathUtils.degToRad(75);
+export const minAimHeight = .5;
+export const maxAimHeight = 7.8;
+
+function applyFreeView(camera, aim, view, frame) {
+  const { position } = camera;
+  const dx = position.x - aim.x, dz = position.z - aim.z;
+  const levelRange = Math.hypot(dx, dz), dy = position.y - aim.y;
+  const basePitch = Math.atan2(dy, levelRange);
+  const range = Math.hypot(levelRange, dy) * (view?.zoom ?? 1);
+  if (frame) {
+    frame.basePitch = basePitch;
+    frame.baseHeight = aim.y;
+    frame.worldSpan = 2 * Math.tan(MathUtils.degToRad(camera.fov / 2)) * range;
+  }
+  if (!view) return;
+
+  const bearing = Math.atan2(dx, dz) + view.yaw;
+  aim.applyAxisAngle(up, view.yaw);
+  const pitch = MathUtils.clamp(basePitch + view.pitch, minPitch, maxPitch);
+  const slope = Math.tan(pitch);
+  const xDir = Math.sin(bearing), zDir = Math.cos(bearing);
+  let radius = range * Math.cos(pitch);
+  aim.y = MathUtils.clamp(aim.y + view.heightOffset, minAimHeight, maxAimHeight);
+
+  // When looking up, pushing the eye outward also lowers it toward the wider base.
+  const aimOffset = Math.hypot(aim.x, aim.z);
+  const clearanceHeight = aim.y + slope * (slope < 0 ? Math.max(radius, treeRadius + .6 + aimOffset) : radius);
+  const clearance = treeRadius * (1 - unit(clearanceHeight / treeHeight)) ** .91 + .6;
+  if (Math.hypot(aim.x + xDir * radius, aim.z + zDir * radius) < clearance) {
+    const along = aim.x * xDir + aim.z * zDir;
+    const sideways = aim.x * zDir - aim.z * xDir;
+    radius = Math.max(radius, Math.sqrt(Math.max(0, clearance ** 2 - sideways ** 2)) - along);
+  }
+  position.set(aim.x + xDir * radius, aim.y + slope * radius, aim.z + zDir * radius);
+  if (frame) frame.worldSpan = 2 * Math.tan(MathUtils.degToRad(camera.fov / 2)) * radius / Math.cos(pitch);
+}
 
 export function glideRange(from, to) {
   return [
@@ -95,7 +133,7 @@ export function createCameraPath(camera, portrait) {
   const track = new Vector3(), ahead = new Vector3(), rail = new Vector3();
   camera.fov = 35;
   camera.updateProjectionMatrix();
-  return (time, landing, lead, interactionAngle, zoom, shot = null) => {
+  return (time, landing, lead, interactionAngle, zoom, shot = null, view = null, frame = null) => {
     camera.fov = 35;
     const build = ease((time - 2.05) / (landing - 2.05));
     const reverie = orbit(time, 8);
@@ -132,6 +170,7 @@ export function createCameraPath(camera, portrait) {
       camera.fov = value(portrait ? 6 : 5);
     }
 
+    if (shot?.manual && (view || frame)) applyFreeView(camera, aim, view, frame);
     if (shot?.amount > 0) {
       const { first, second, amount, transition, glide, ribbonRotation, hero, top, holdTime } = shot;
       const tangent = Math.tan(MathUtils.degToRad(camera.fov / 2));
@@ -178,6 +217,7 @@ export function createCameraPath(camera, portrait) {
       }
       aim.lerp(closeAim, 1 - (1 - amount) ** 2.25);
     }
+    if (!shot?.manual && (view || frame)) applyFreeView(camera, aim, view, frame);
     camera.updateProjectionMatrix();
     camera.lookAt(aim);
     camera.updateMatrixWorld();

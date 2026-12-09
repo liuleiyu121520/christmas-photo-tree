@@ -98,7 +98,8 @@ function makeTelemetry(portrait) {
       const beat = String(Math.max(0, Math.floor(telemetry.beat ?? 0))).padStart(3, '0');
       const yaw = Number(telemetry.yaw ?? 0).toFixed(1);
       const pitch = Number(telemetry.pitch ?? 0).toFixed(1);
-      const next = `PTS ${points} · PHOTOS ${photos} · BPM ${bpm} · BEAT ${beat} · CAM θ${yaw}° φ${pitch}°`;
+      const radius = Number.isFinite(telemetry.radius) ? ` · R ${telemetry.radius.toFixed(1)}` : '';
+      const next = `PTS ${points} · PHOTOS ${photos} · BPM ${bpm} · BEAT ${beat} · CAM θ${yaw}° φ${pitch}°${radius}`;
       if (next !== previous) {
         previous = next;
         context.clearRect(0, 0, canvas.width, canvas.height);
