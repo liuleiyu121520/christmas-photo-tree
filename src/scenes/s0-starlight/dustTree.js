@@ -4,6 +4,7 @@ import {
 import { PhotoField } from '../../engine/PhotoField.js';
 import { rng } from '../../engine/random.js';
 import { ease, tau, treeHeight, treeRadius } from './camera.js';
+import { createPhotoSnow } from './photoSnow.js';
 
 const levels = 10;
 const branchesPerLevel = 32;
@@ -12,7 +13,6 @@ const branchEnds = [31, 61, 90, 117, 142, 166, 188, 208, 227, 240];
 const photoSize = .212;
 const iceDepth = -.03;
 const chargeTime = .15;
-const ice = new Color('#7fa6d6');
 const silver = new Color(188 / 255, 212 / 255, 1);
 const rose = new Color(1, 154 / 255, 176 / 255);
 
@@ -80,6 +80,10 @@ function makeFrozenPhotos(scene, photos, textures) {
     batch.material.onBeforeCompile = shader => {
       base(shader);
       shader.fragmentShader = shader.fragmentShader.replace(
+        'texture(map, atlasUv, photoBlur).rgb',
+        'texture(map, atlasUv, photoBlur * vPaint.a).rgb',
+      );
+      shader.fragmentShader = shader.fragmentShader.replace(
         'diffuseColor.rgb *= mix(photo, vPaint.rgb, vPaint.a);',
         `
           vec2 p = abs(imageUv - .5);
@@ -87,11 +91,12 @@ function makeFrozenPhotos(scene, photos, textures) {
           float corner = length(max(p - .437, .0));
           float cover = 1. - smoothstep(.044,.067,corner);
           float rim = smoothstep(.440,.484,side)*cover;
-          float charge = vPaint.a;
-          vec3 frozen = mix(photo/.72, vPaint.rgb, .5);
-          frozen = frozen * (.44 + charge*.40) + rim*vec3(.105,.165,.255)*(1.+charge*.82);
-          diffuseColor.rgb *= frozen;
-          diffuseColor.a *= cover * (.51 + rim*.25);
+          float frozen = vPaint.a;
+          vec3 memory = mix(photo/.72, vPaint.rgb, mix(.30,.50,frozen));
+          memory *= mix(1., .44, frozen);
+          memory += rim*vec3(.16,.23,.33)*mix(1.,.65,frozen);
+          diffuseColor.rgb *= memory;
+          diffuseColor.a *= cover * mix(1., .68, frozen);
         `,
       );
     };
@@ -149,6 +154,8 @@ export function createDustTree(scene, tree, reflections, { photos, textures, see
   const random = rng(seed + 772);
   const branches = makeBranches(random);
   const { cards, spots } = makeFrozenPhotos(scene, photos, textures);
+  for (const spot of spots) spot.delay = random() * .105;
+  const snow = createPhotoSnow(scene, cards, spots, photos, textures, rng(seed + 1903), photoSize);
   const atlas = photoToDust(textures);
   const budget = compact ? 25000 : 61440;
   const samplesPerPhoto = Math.min(256, Math.max(1, Math.round(budget / photos.length)));
@@ -163,7 +170,6 @@ export function createDustTree(scene, tree, reflections, { photos, textures, see
     const spot = spots[index];
     const { angle, x, z, branchLevel } = spot;
     const tangentX = Math.cos(angle), tangentZ = -Math.sin(angle);
-    spot.delay = random() * .105;
     const { data, tile, width } = atlas[photo.atlas];
     for (let sample = 0; sample < samplesPerPhoto; sample++) {
       const p = index * samplesPerPhoto + sample;
@@ -216,6 +222,10 @@ export function createDustTree(scene, tree, reflections, { photos, textures, see
     instant: { value: 0 },
     landing: { value: 7.6 },
     resolutionHeight: { value: 1080 },
+    focusAmount: { value: 0 },
+    focusDepth: { value: 1 },
+    focusDisc: { value: new Vector3() },
+    focusAspect: { value: 16 / 9 },
   };
   function make(group, reflected) {
     const material = new ShaderMaterial({
@@ -225,9 +235,10 @@ export function createDustTree(scene, tree, reflections, { photos, textures, see
       vertexShader: `
         attribute vec3 photoColor, origin, timing;
         attribute vec4 grain;
-        uniform float instant, landing, resolutionHeight;
+        uniform float instant, landing, resolutionHeight, focusAmount, focusDepth, focusAspect;
+        uniform vec3 focusDisc;
         varying vec3 ink;
-        varying float opacity;
+        varying float opacity, softness;
         void main() {
           float launch = 2.03 + (landing - 3.08) * timing.x + timing.y + ${chargeTime};
           float raw = (instant - launch) / timing.z;
@@ -250,37 +261,58 @@ export function createDustTree(scene, tree, reflections, { photos, textures, see
           float size = 1. + grain.z + grain.y * mix(.50,1.,isGlint);
           float front = smoothstep(-.40,.75,dot(normalize(end.xz + vec2(.0001, 0.)), normalize(cameraPosition.xz - end.xz)));
           float litEdge = mix(.51, 1.28, front);
+          float rim = smoothstep(.28,.82,grain.w);
           opacity = .37 * (1. + 1.5*grain.w) * litEdge * (.77 + grain.x*.32);
-          opacity *= mix(.45,1.,travel) * smoothstep(0.,.085,arrival);
+          opacity *= (1. + .60*rim) * mix(.45,1.,travel) * smoothstep(0.,.085,arrival);
           vec3 shaded = photoColor * vec3(.57,.69,.89);
-          vec3 frost = mix(photoColor * .91, vec3(.88,.96,1.),.38 + grain.w*.33);
-          ink = mix(shaded, frost, .36 + grain.w*.64);
-          ink *= min(1., .76/max(.01,dot(ink,vec3(.2126,.7152,.0722)))) + sparkle*1.45;
+          vec3 frost = mix(photoColor * .91, vec3(.9047,.9387,1.),.37 + rim*.63);
+          ink = mix(shaded, frost, .35 + rim*.65);
+          ink *= min(1., .76/max(.01,dot(ink,vec3(.2126,.7152,.0722))*min(1.,opacity)));
+          ink += vec3(.61,.75,.97) * sparkle * (1.-focusAmount*.90);
           #ifdef ICE_MIRROR
             p.y *= -.34;
-            p.x += sin(p.y*21.+instant*.60) * (.038 + abs(p.y)*.041);
-            p.z += cos(p.y*14.-instant*.54) * .075;
-            size *= 2.3;
+            p.x += sin(p.y*21.+instant*.60) * (.053 + abs(p.y)*.060);
+            p.z += cos(p.y*14.-instant*.54) * .095;
+            size *= 4.6;
             ink *= vec3(.64,.79,.96);
-            opacity *= .25 * exp(p.y*.95);
+            // Preserve 20% reflected energy after spreading each grain over the larger footprint.
+            opacity *= (.20 / (4.6*4.6)) * (1.-smoothstep(0.,${treeHeight * .3},-p.y));
           #endif
           vec4 view = viewMatrix * vec4(p,1.);
+          gl_Position = projectionMatrix * view;
+          softness = 0.;
+          #ifndef ICE_MIRROR
+            if (focusAmount > .001) {
+              float delta = (-view.z - focusDepth) / max(.12,focusDepth);
+              float nearBlur = smoothstep(.025,.56,-delta) * focusAmount;
+              float farBlur = smoothstep(.085,1.12,delta) * focusAmount;
+              softness = max(nearBlur, .72*farBlur);
+              size += nearBlur * mix(5.,9.,grain.y) + farBlur*1.8;
+              opacity = mix(opacity, min(.10,opacity*.18), nearBlur);
+              opacity *= 1. - farBlur*.62;
+              if (delta < .03) {
+                vec2 lens = (gl_Position.xy/max(.01,gl_Position.w)-focusDisc.xy) * vec2(focusAspect,1.);
+                float overPhoto = 1.-smoothstep(focusDisc.z*.74,focusDisc.z*1.20,length(lens));
+                opacity *= 1.-overPhoto*focusAmount;
+                opacity = mix(opacity,min(.139,opacity),focusAmount);
+              }
+            }
+          #endif
           float pixelsOnCanvas = size * resolutionHeight / 1080.;
           opacity *= min(1., pixelsOnCanvas);
           gl_PointSize = max(1., pixelsOnCanvas);
-          gl_Position = projectionMatrix * view;
         }
       `,
       fragmentShader: `
         varying vec3 ink;
-        varying float opacity;
+        varying float opacity, softness;
         void main() {
           vec2 d = gl_PointCoord - .5;
           float radius = dot(d,d);
           #ifdef ICE_MIRROR
             float falloff = exp(-radius * 19.);
           #else
-            float falloff = exp(-radius * 9.);
+            float falloff = exp(-radius * mix(9.,22.,softness));
           #endif
           gl_FragColor = vec4(ink, falloff * (1.-smoothstep(.18,.25,radius)) * min(1.,opacity));
         }
@@ -298,24 +330,23 @@ export function createDustTree(scene, tree, reflections, { photos, textures, see
 
   return {
     count,
-    update(time, landing, height) {
+    update(time, landing, height, camera, starWorld, focus) {
+      common.focusAmount.value = focus?.amount ?? 0;
+      if (focus?.amount > 0) {
+        const disc = common.focusDisc.value;
+        const depth = -disc.copy(focus.center).applyMatrix4(camera.matrixWorldInverse).z;
+        common.focusDepth.value = depth;
+        common.focusAspect.value = camera.aspect;
+        disc.copy(focus.center).project(camera);
+        disc.z = .5 * focus.size * camera.projectionMatrix.elements[5] / Math.max(.12, depth);
+      }
       common.instant.value = time;
       common.landing.value = landing;
       common.resolutionHeight.value = height;
       residue.visible = time > 2.03 + chargeTime && time < landing + .03;
       body.visible = reflected.visible = time > 2.03 + chargeTime;
       cards.mesh.visible = time < landing && time < 7.6;
-      if (!cards.mesh.visible) return;
-      const wave = landing - 3.08;
-      for (const spot of spots) {
-        const elapsed = time - (2.03 + wave * spot.branchLevel / (levels - 1) + spot.delay);
-        const charge = ease(elapsed / chargeTime);
-        cards.positions[spot.index * 3 + 1] = iceDepth + .082 * charge;
-        cards.setTint(spot.index, ice, charge);
-        cards.setOpacity(spot.index, .35 * (1 - ease((elapsed - chargeTime) / .061)));
-      }
-      cards.matrixDirty = true;
-      cards.update(0);
+      snow.update(time, landing, camera, starWorld, height);
     },
   };
 }

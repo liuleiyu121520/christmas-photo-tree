@@ -16,7 +16,7 @@ function makeOverlayMesh(canvas, renderOrder) {
     uniforms: {
       image: { value: texture }, opacity: { value: 1 },
       offset: { value: 0 }, blur: { value: 0 },
-      scale: { value: 1 }, texel: { value: [1 / canvas.width, 1 / canvas.height] },
+      scale: { value: 1 }, thin: { value: 0 }, texel: { value: [1 / canvas.width, 1 / canvas.height] },
     },
     depthTest: false,
     depthWrite: false,
@@ -34,16 +34,29 @@ function makeOverlayMesh(canvas, renderOrder) {
     fragmentShader: `
       varying vec2 vUv;
       uniform sampler2D image;
-      uniform float opacity, blur;
+      uniform float opacity, blur, thin;
       uniform vec2 texel;
       void main() {
-        vec2 d = texel * blur;
-        vec4 color = texture2D(image, vUv) * .4;
-        color += texture2D(image, vUv + vec2(d.x, d.y)) * .15;
-        color += texture2D(image, vUv + vec2(-d.x, d.y)) * .15;
-        color += texture2D(image, vUv + vec2(d.x, -d.y)) * .15;
-        color += texture2D(image, vUv - vec2(d.x, d.y)) * .15;
-        gl_FragColor = vec4(color.rgb, color.a * opacity);
+        vec4 color = texture2D(image, vUv);
+        if (blur > .001) {
+          vec2 d = texel * blur;
+          color *= .4;
+          color += texture2D(image, vUv + vec2(d.x, d.y)) * .15;
+          color += texture2D(image, vUv + vec2(-d.x, d.y)) * .15;
+          color += texture2D(image, vUv + vec2(d.x, -d.y)) * .15;
+          color += texture2D(image, vUv - vec2(d.x, d.y)) * .15;
+        }
+        float fineAlpha = color.a;
+        if (thin > .001) {
+          float inner = texture2D(image, vUv).a;
+          inner = min(inner, texture2D(image, vUv + vec2(texel.x * 2.4, 0.0)).a);
+          inner = min(inner, texture2D(image, vUv - vec2(texel.x * 2.4, 0.0)).a);
+          inner = min(inner, texture2D(image, vUv + vec2(0.0, texel.y * 2.4)).a);
+          inner = min(inner, texture2D(image, vUv - vec2(0.0, texel.y * 2.4)).a);
+          // Reduce residual edge opacity while keeping the original hairlines visible.
+          fineAlpha = mix(color.a, min(color.a, max(inner, color.a * .18)), thin);
+        }
+        gl_FragColor = vec4(color.rgb, fineAlpha * opacity);
       }
     `,
   });
@@ -85,21 +98,31 @@ function drawCode(canvas, portrait) {
   for (let i = 0; i < lines.length; i++) ctx.fillText(lines[i], left, top + i * lineHeight);
 }
 
-function drawGreeting(canvas, text, name, portrait) {
+function drawGreeting(canvas, text, portrait) {
   const ctx = canvas.getContext('2d');
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#f4f9ff';
-  ctx.shadowColor = 'rgba(183, 216, 255, .10)';
-  ctx.shadowBlur = portrait ? 4 : 5.5;
+  ctx.shadowColor = 'rgba(183, 216, 255, .04)';
+  ctx.shadowBlur = portrait ? 2 : 2.75;
   ctx.font = `${portrait ? 141 : 105}px "S0 Great Vibes", "PingFang SC", cursive`;
-  ctx.fillText(text || 'Merry Christmas', canvas.width / 2, canvas.height * .925, canvas.width * (portrait ? .88 : .66));
-  if (name) {
-    ctx.shadowBlur = 4;
-    ctx.font = `${portrait ? 29 : 26}px "PingFang SC", "Noto Sans SC", sans-serif`;
-    ctx.fillText(`给 ${name}`, canvas.width / 2, canvas.height * .958, canvas.width * .8);
-  }
+  ctx.save();
+  ctx.translate(canvas.width / 2, canvas.height * .925);
+  ctx.transform(1.08, 0, -.12, .90, 0, 0);
+  ctx.fillText(text || 'Merry Christmas', 0, 0, canvas.width * (portrait ? .88 : .66) / 1.08);
+  ctx.restore();
+}
+
+function drawName(canvas, name, hero) {
+  const ctx = canvas.getContext('2d');
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#edf5ff';
+  ctx.shadowColor = 'rgba(183, 216, 255, .06)';
+  ctx.shadowBlur = 2;
+  const size = hero ? canvas.height * .035 : canvas.height * .024;
+  ctx.font = `400 ${size}px "S0 Great Vibes", "Kaiti SC", "STKaiti", "Noto Serif CJK SC", serif`;
+  ctx.fillText(`给 ${name}`, canvas.width / 2, canvas.height * (hero ? .645 : .958), canvas.width * .8);
 }
 
 export function createOverlay(scene, { text = '', name = '', portrait = false } = {}) {
@@ -112,27 +135,61 @@ export function createOverlay(scene, { text = '', name = '', portrait = false } 
 
   const greetingCanvas = makeCanvas(width, height);
   const greeting = makeOverlayMesh(greetingCanvas, 1001);
+  // Trim the high-resolution raster edges without outlining or changing the typeface.
+  greeting.material.uniforms.thin.value = .98;
   greeting.visible = false;
   scene.add(greeting);
+
+  const cleanName = name.trim();
+  let initialName, closeName;
+  if (cleanName) {
+    const initialCanvas = makeCanvas(width, height);
+    const closeCanvas = makeCanvas(width, height);
+    initialName = makeOverlayMesh(initialCanvas, 1002);
+    closeName = makeOverlayMesh(closeCanvas, 1003);
+    initialName.visible = closeName.visible = false;
+    scene.add(initialName, closeName);
+  }
 
   const font = new FontFace('S0 Great Vibes', `url("${assetUrl('fonts/GreatVibes-Regular.ttf')}")`);
   const ready = font.load().then(loaded => {
     document.fonts.add(loaded);
-    drawGreeting(greetingCanvas, text.trim(), name.trim(), portrait);
+    drawGreeting(greetingCanvas, text.trim(), portrait);
     greeting.material.uniforms.image.value.needsUpdate = true;
+    if (cleanName) {
+      drawName(initialName.material.uniforms.image.value.image, cleanName, false);
+      drawName(closeName.material.uniforms.image.value.image, cleanName, true);
+      initialName.material.uniforms.image.value.needsUpdate = true;
+      closeName.material.uniforms.image.value.needsUpdate = true;
+    }
   });
 
   return {
     ready,
-    update(time) {
-      const progress = Math.max(0, Math.min(1, time - 8.5));
-      const eased = progress * progress * (3 - 2 * progress);
-      greeting.visible = progress > 0;
-      greeting.material.uniforms.opacity.value = eased;
-      const push = portrait ? 0 : ease((time - 12) / 6) * (1 - ease((time - 18) / 2));
-      greeting.material.uniforms.offset.value = -24 / height * (1 - eased) - .046 * push;
-      greeting.material.uniforms.scale.value = 1 - .086 * push;
-      greeting.material.uniforms.blur.value = 5 * (1 - eased);
+    update(time, interactiveFocus = 0) {
+      const entrance = ease((time - 8.5) / 1);
+      const departure = 1 - ease((time - 13) / .8);
+      const returnFade = ease((time - 19.5) / .8);
+      const interactiveFade = 1 - ease(interactiveFocus);
+      const firstAppearance = entrance * departure;
+      const visible = Math.max(firstAppearance, returnFade) * interactiveFade;
+      greeting.visible = visible > .001;
+      greeting.material.uniforms.opacity.value = visible;
+      greeting.material.uniforms.offset.value = -24 / height * (1 - entrance);
+      greeting.material.uniforms.scale.value = 1;
+      greeting.material.uniforms.blur.value = 5 * (1 - entrance);
+      if (!cleanName) return;
+      initialName.visible = firstAppearance * interactiveFade > .001;
+      initialName.material.uniforms.opacity.value = firstAppearance * interactiveFade;
+      initialName.material.uniforms.offset.value = -24 / height * (1 - entrance);
+      const heroAlpha = ease((time - 16.5) / .6) * interactiveFade;
+      const move = ease((time - 18) / 1.5);
+      const scale = 1 - .28 * move;
+      const target = -.29 - .626 * move;
+      closeName.visible = heroAlpha > .001;
+      closeName.material.uniforms.opacity.value = heroAlpha;
+      closeName.material.uniforms.scale.value = scale;
+      closeName.material.uniforms.offset.value = target - (-.85 + .56 * scale);
     },
   };
 }

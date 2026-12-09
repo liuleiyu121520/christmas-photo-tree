@@ -70,6 +70,7 @@ export function createRibbon(group, reflections) {
     progress: { value: 0 },
     viewportAspect: { value: 16 / 9 },
     clock: { value: 0 },
+    focus: { value: 0 },
   };
 
   function make(parent, mirror) {
@@ -112,7 +113,7 @@ export function createRibbon(group, reflections) {
         }
       `,
       fragmentShader: `
-        uniform float progress, clock, reflected;
+        uniform float progress, clock, reflected, focus;
         varying vec2 coords;
         varying float front, silhouette;
         void main() {
@@ -136,10 +137,10 @@ export function createRibbon(group, reflections) {
           float foundation = mix(1.0 - .83 * smoothstep(2.55,3.6,clock),1.0,smoothstep(-.035,.006,coords.x));
           alpha *= foundation;
           if (reflected > .5) {
-            alpha = glow * lit * .25 * exp(-max(0.,coords.x)*5.0) * foundation;
+            alpha = glow * lit * .20 * exp(-max(0.,coords.x)*5.0) * foundation;
             hue *= vec3(.65,.78,.88);
           }
-          gl_FragColor = vec4(hue,alpha);
+          gl_FragColor = vec4(hue,alpha*(1.-.81*focus));
         }
       `,
     });
@@ -152,7 +153,7 @@ export function createRibbon(group, reflections) {
   const ribbon = make(group, false);
   const reflection = make(reflections, true);
   return {
-    update(time, landing, aspect) {
+    update(time, landing, aspect, focus = 0) {
       if (landing !== currentLanding) {
         updateGround(landing);
         currentLanding = landing;
@@ -160,6 +161,8 @@ export function createRibbon(group, reflections) {
       uniforms.progress.value = flightProgress(time, landing);
       uniforms.viewportAspect.value = aspect;
       uniforms.clock.value = time;
+      uniforms.focus.value = focus;
+      ribbon.material.depthTest = focus > .05;
       ribbon.visible = reflection.visible = time > ribbonGroundStart;
     },
   };

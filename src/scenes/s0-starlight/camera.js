@@ -44,29 +44,66 @@ export function flight(time, landing, target) {
   return target.set(Math.sin(a) * r - .20 * (1 - dive), MathUtils.lerp(hover, y, dive), Math.cos(a) * r + .16 * (1 - dive));
 }
 
+export function power2(value) {
+  const x = unit(value);
+  return x < .5 ? 4 * x ** 3 : 1 - 4 * (1 - x) ** 3;
+}
+
+export function treeTime(time) {
+  if (time < 16.1) return time;
+  if (time < 16.5) {
+    const slowdown = (time - 16.1) / .4;
+    return 16.1 + .4 * (slowdown - .5 * slowdown ** 2);
+  }
+  const release = unit((time - 18) / .5);
+  return 16.3 + .25 * release ** 2 + Math.max(0, time - 18.5);
+}
+
 export function createCameraPath(camera, portrait) {
   const aim = new Vector3();
-  camera.fov = 35;
+  const closeAim = new Vector3();
+  const fov = 35;
+  const tangent = Math.tan(MathUtils.degToRad(fov / 2));
+  camera.fov = fov;
   camera.updateProjectionMatrix();
-  return (time, landing, lead, interactionAngle, zoom) => {
+  return (time, landing, lead, interactionAngle, zoom, shot = null) => {
     const build = ease((time - 2.05) / (landing - 2.05));
     const reverie = orbit(time, 8);
-    const visiting = ease((time - 12) / 6) * (1 - ease((time - 18) / 2));
     const breath = Math.sin(reverie * tau / 6) * .020 * ease(reverie);
-    const angle = -.35 + MathUtils.degToRad(40) * build + MathUtils.degToRad(4) * reverie + interactionAngle;
+    const ending = unit((time - 20.2) / .8);
+    const turnTime = time <= 20.2 ? time : 20.2 + .8 * (ending - .5 * ending ** 2);
+    const angle = -.35 + MathUtils.degToRad(40) * build
+      + MathUtils.degToRad(4) * orbit(turnTime, 8) + interactionAngle;
     const base = portrait ? MathUtils.lerp(19.9, 28.25, build) : MathUtils.lerp(12.7, 17.55, build);
-    const distance = base * (1 + breath - .15 * visiting) * zoom;
-    const height = MathUtils.lerp(1.82, 2.22, build) + .29 * visiting;
+    const distance = base * (1 + breath) * zoom;
+    const height = MathUtils.lerp(1.82, 2.22, build);
     camera.position.set(Math.sin(angle) * distance, height, Math.cos(angle) * distance);
     const follow = (portrait ? .60 : .28) * ease((time - 2.05) / .45) * (1 - ease((time - 6.4) / 1.1));
     const out = Math.sin(angle) * lead.x + Math.cos(angle) * lead.z;
     const side = Math.cos(angle) * lead.x - Math.sin(angle) * lead.z;
     const offset = side * follow + .29 * Math.sin(build * Math.PI);
     const tracing = ease((time - 2.05) / .55) * (1 - ease((time - 3.10) / 2.80));
-    const tilt = (portrait ? .053 : .074) * distance - .20 * visiting - 1.04 * tracing;
-    camera.fov = 35 + (portrait ? 2.1 : 3.5) * visiting;
-    camera.updateProjectionMatrix();
+    const tilt = (portrait ? .053 : .074) * distance - 1.04 * tracing;
     aim.set(Math.cos(angle) * offset, height + tilt + out * follow * .04, -Math.sin(angle) * offset);
+
+    if (shot?.amount > 0) {
+      const { center, size, amount, automatic, holdTime } = shot;
+      const dx = camera.position.x - center.x, dz = camera.position.z - center.z;
+      const wideBearing = Math.atan2(dx, dz);
+      const exterior = Math.atan2(center.x, center.z);
+      const arrivingBearing = automatic
+        ? -.35 + MathUtils.degToRad(55 + 4 * orbit(13, 8)) + interactionAngle
+        : exterior + .16;
+      const yawChange = Math.atan2(Math.sin(arrivingBearing - wideBearing), Math.cos(arrivingBearing - wideBearing));
+      const bearing = wideBearing + yawChange * amount;
+      const closeDistance = size / (.52 * tangent) * (1 + .008 * Math.sin(holdTime * 2.2));
+      const radius = Math.exp(MathUtils.lerp(Math.log(Math.hypot(dx, dz)), Math.log(closeDistance), amount));
+      camera.position.set(center.x + Math.sin(bearing) * radius,
+        MathUtils.lerp(height, center.y + closeDistance * .075, amount),
+        center.z + Math.cos(bearing) * radius);
+      closeAim.set(center.x, center.y - closeDistance * tangent * .131, center.z);
+      aim.lerp(closeAim, 1 - (1 - amount) ** 2.25);
+    }
     camera.lookAt(aim);
     camera.updateMatrixWorld();
   };

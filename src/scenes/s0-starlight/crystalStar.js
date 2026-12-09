@@ -136,7 +136,7 @@ export function createCrystalStar(scene) {
       mirror.position.set(position.x, -.34 * position.y, position.z);
       mirror.quaternion.copy(camera.quaternion);
       mirror.material.uniforms.time.value = time;
-      mirror.material.uniforms.opacity.value = .25 * Math.exp(-position.y * .41);
+      mirror.material.uniforms.opacity.value = .20 * Math.exp(-position.y * .41);
       root.position.copy(position);
       root.quaternion.copy(camera.quaternion);
       form.rotation.set(.14 * Math.cos(time * .79), .32 * Math.sin(time * .91), -.08 + .10 * Math.sin(time * 1.32));

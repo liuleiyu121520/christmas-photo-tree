@@ -12,6 +12,7 @@ function makeBackdrop(scene, seed) {
     uniforms: {
       time: { value: 0 },
       aspect: { value: 16 / 9 },
+      focus: { value: 0 },
     },
     depthTest: false,
     depthWrite: false,
@@ -23,7 +24,7 @@ function makeBackdrop(scene, seed) {
       }
     `,
     fragmentShader: `
-      uniform float time, aspect;
+      uniform float time, aspect, focus;
       varying vec2 vUv;
 
       float hash(vec2 p) {
@@ -132,7 +133,9 @@ function makeBackdrop(scene, seed) {
         ice += vec3(.008, .014, .023) * horizonMist * .5 + vec3(.011, .017, .024) * crack;
         ice += (grain - .5) * .0012;
         float iceEdge = smoothstep(horizon - .006, horizon + .002, uv.y);
-        gl_FragColor = vec4(mix(ice, sky, iceEdge), 1.0);
+        vec3 landscape = mix(ice, sky, iceEdge);
+        vec3 haze = mix(vec3(.008,.016,.031),vec3(.015,.027,.048),1.-uv.y);
+        gl_FragColor = vec4(mix(landscape,haze,focus*.61), 1.0);
       }
     `,
   });
@@ -254,7 +257,8 @@ export function createWorld(scene, { seed = 2026 } = {}) {
   const snow = [makeSnow(scene, 800, 0, random), makeSnow(scene, 300, 1, random), makeSnow(scene, 25, 2, random)];
   const ripples = makeRipples(scene, random);
   return {
-    update(time, camera, pixelHeight) {
+    update(time, camera, pixelHeight, focus = 0) {
+      backdrop.uniforms.focus.value = focus;
       backdrop.uniforms.time.value = time;
       backdrop.uniforms.aspect.value = camera.aspect;
       for (const material of snow) {
