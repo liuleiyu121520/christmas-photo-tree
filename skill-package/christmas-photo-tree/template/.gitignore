@@ -1,7 +1,0 @@
-node_modules/
-dist/
-public/atlas/
-public/photos-medium/
-photos/*
-!photos/README.md
-.photos-build/

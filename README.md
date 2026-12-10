@@ -24,16 +24,21 @@
 
 ## 一键安装（推荐）
 
-把下面这段话原样发给你的 Agent（Claude Code、Codex、WorkBuddy 等），它会自动完成安装：
+把下面这段话原样发给你的 Agent（Claude Code、Codex、WorkBuddy 等），它会自动拉取项目、安装依赖并启动：
 
 ```text
-请帮我安装「送你圣诞树」技能，并启动本地圣诞树项目。
-项目仓库：https://github.com/liuleiyu121520/christmas-photo-tree
-操作步骤：
-1. 用 git clone 把仓库克隆到本地（或直接下载 ZIP 并解压）。
-2. 将仓库里的 skill-package/christmas-photo-tree 目录复制到你的技能目录中，使其成为可用的 christmas-photo-tree 技能。
-3. 严格按照该技能目录里的 SKILL.md 执行：先让我从「星光绘树 / 时光螺旋 / 手势魔法」中选择效果；再单独确认照片来源（导入本地照片，或使用纯色占位图）；然后创建新项目、安装依赖、准备模型与照片，启动本地服务，并把访问链接发给我。
-注意：不要重新编写代码，效果必须与原项目一致；Node.js 版本需满足 ^20.19.0 或 >=22.12.0；安装依赖与手势模型需要联网；照片只在本机处理。
+请帮我把「送你圣诞树」项目拉取到本地，安装依赖并启动。
+仓库地址：https://github.com/liuleiyu121520/christmas-photo-tree
+步骤：
+1. 用 git clone 把上面的仓库克隆到本地一个新目录（未指定时，放在当前工作区下的 christmas-photo-tree）。
+2. 进入项目目录，依次运行：npm install，npm run setup-models。
+3. 如果我提供了照片文件夹，把其中的 JPG、JPEG、PNG、HEIC 照片复制到项目的 photos/ 目录；没有提供则直接使用自动生成的演示照片。然后运行 npm run photos。
+4. 运行 npm run dev -- --host 127.0.0.1 启动服务并保持运行，确认端口可以访问。
+5. 把三个效果的访问链接发给我：
+   - 星光绘树：http://127.0.0.1:5180/#s0
+   - 时光螺旋：http://127.0.0.1:5180/#s2
+   - 手势魔法：http://127.0.0.1:5180/#s4
+注意：Node.js 版本需满足 ^20.19.0 或 >=22.12.0；安装依赖和手势模型需要联网；照片只在本机处理；手势魔法需要摄像头权限。
 ```
 
 ## 用 WorkBuddy 安装
@@ -79,7 +84,6 @@ src/engine/             共用引擎：照片加载、时间线、录制、音�
 src/scenes/             各场景的具体实现
 src/shell/              场景切换外壳
 scripts/                照片图集与手势模型的构建脚本
-skill-package/          「送你圣诞树」技能包（可被 Agent 直接安装）
 docs/                   开发过程中的方案与任务书
 assets/                 README 用到的效果 GIF 与截图
 ```
