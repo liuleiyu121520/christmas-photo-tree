@@ -84,4 +84,4 @@ assets/                 README 用到的效果 GIF
 
 ## 许可
 
-本仓库暂未附带开源许可证，除作者明确授权外，请勿将代码用于商业发布。
+本项目基于 [MIT License](LICENSE) 开源。
