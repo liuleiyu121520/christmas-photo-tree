@@ -11,3 +11,5 @@ photos/*
 videos/
 release/
 reports/
+docs/
+.claude/
