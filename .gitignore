@@ -6,3 +6,12 @@ photos/*
 !photos/README.md
 public/music/bgm.mp3
 .photos-build/
+
+# 本地素材与发布/过程产物（不进入公开仓库）
+.DS_Store
+videos/
+release/
+reports/
+
+# 背景音乐为个人素材，不进入公开仓库（运行时会退回自动合成的八音盒音乐）
+**/public/music/bgm.mp3

@@ -1,0 +1,112 @@
+@import '../engine/ui.css';
+
+@property --accent { syntax: '<color>'; inherits: true; initial-value: #9fe8ff; }
+@property --glow { syntax: '<color>'; inherits: true; initial-value: #bcd4ff; }
+@property --panel { syntax: '<color>'; inherits: true; initial-value: rgba(7,13,28,.55); }
+@property --text { syntax: '<color>'; inherits: true; initial-value: #e6f6ff; }
+
+:root {
+  color-scheme: dark;
+  background: #03050a;
+  font-family: "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
+  transition: --accent .8s, --glow .8s, --panel .8s, --text .8s;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+#stage-host { position: fixed; inset: 0; overflow: hidden; isolation: isolate; background: var(--panel); }
+#stage-host iframe { display: block; width: 100%; height: 100%; border: 0; background: transparent; }
+#stage-host[data-phase="loading"] iframe { opacity: 0; }
+#stage-host[data-phase="entering"] iframe { animation: arrive .6s ease-out both; }
+#stage-host[data-phase="dissolving"] iframe { pointer-events: none; animation: dissolve .9s ease-in-out both; }
+@keyframes dissolve {
+  0% { opacity: 1; filter: blur(0) brightness(1); transform: scale(1); }
+  100% { opacity: 0; filter: blur(14px) brightness(1.5); transform: scale(1.04); }
+}
+@keyframes arrive { from { opacity: 0; } to { opacity: 1; } }
+#stardust { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#stage-host[data-phase="entering"] #stardust { opacity: 0; transition: opacity .6s ease-out; }
+#loading {
+  display: none; position: absolute; left: calc(50% - 3px); top: calc(50% - 3px);
+  width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
+  box-shadow: 0 0 15px 4px var(--glow); pointer-events: none;
+}
+#stage-host[data-phase="loading"] #loading { display: block; animation: breathing 1.35s ease-in-out infinite alternate; }
+@keyframes breathing { from { opacity: .25; transform: scale(.7); } to { opacity: .8; transform: scale(1.15); } }
+#switcher {
+  --ui-panel: #07101f;
+  --ui-accent: var(--accent);
+  --ui-text: var(--text);
+  position: fixed; z-index: 2; top: max(18px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 5px; padding: 4px 5px; width: max-content;
+  max-width: calc(100% - 24px); color: var(--ui-text);
+  background: color-mix(in srgb, var(--ui-panel) 62%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 999px;
+  box-shadow: var(--ui-glass-shadow);
+  backdrop-filter: var(--ui-glass-filter); -webkit-backdrop-filter: var(--ui-glass-filter);
+}
+#switcher:has([data-scene="s2"][aria-current]) { --ui-panel: #1b1418; }
+#switcher:has([data-scene="s4"][aria-current]) { --ui-panel: #0a1d2d; }
+#scrollport { min-width: 0; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; padding: 4px; margin: -4px; }
+#scrollport::-webkit-scrollbar { display: none; }
+#tabs { position: relative; isolation: isolate; display: flex; align-items: center; width: max-content; }
+#slider {
+  position: absolute; left: 0; inset-block: 0; border-radius: 999px; pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  box-shadow: inset 0 0 9px color-mix(in srgb, var(--glow) 15%, transparent);
+}
+#trail { position: absolute; inset: 0; pointer-events: none; width: 100%; height: 100%; }
+#switcher button {
+  appearance: none; position: relative; background: none; color: inherit; border: 0;
+  line-height: 1.2; font-family: inherit; font-size: 13px; font-weight: 500; letter-spacing: .04em;
+  white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: color .2s, background .2s, box-shadow .2s, transform .2s;
+}
+#tabs button { height: 36px; padding: 0 13px; border-radius: 999px; color: color-mix(in srgb, var(--text) 70%, transparent); }
+#tabs button[aria-current="page"] { color: var(--accent); text-shadow: 0 0 12px color-mix(in srgb, var(--accent) 35%, transparent); }
+#switcher button:hover { color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent), 0 0 18px color-mix(in srgb, var(--accent) 15%, transparent); }
+#switcher button:active { transform: scale(.96); }
+#switcher button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#sound { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; }
+#sound::before { content: ''; position: absolute; left: -3px; top: 8px; bottom: 8px; width: 1px; background: color-mix(in srgb, var(--accent) 28%, transparent); }
+#sound svg { width: 18px; height: 18px; stroke-width: 1.6; }
+#sound .audible, #sound[aria-pressed="true"] .muted { display: none; }
+#sound[aria-pressed="true"] .audible { display: inline; }
+#switcher:has(button:is(:hover, :focus-visible))::after {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ui-panel) 62%, transparent);
+  box-shadow: var(--ui-glass-shadow);
+  backdrop-filter: var(--ui-glass-filter);
+  -webkit-backdrop-filter: var(--ui-glass-filter);
+  color: var(--text);
+  font: 500 13px/1.4 "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
+  letter-spacing: .04em;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  animation: switcher-tip .15s ease .3s forwards;
+}
+#switcher:has([data-scene="s0"]:is(:hover, :focus-visible))::after { content: "星光绘树"; }
+#switcher:has([data-scene="s2"]:is(:hover, :focus-visible))::after { content: "时光螺旋"; }
+#switcher:has([data-scene="s4"]:is(:hover, :focus-visible))::after { content: "手势魔法"; }
+#switcher:has(#sound[aria-pressed="false"]:is(:hover, :focus-visible))::after { content: "开启声音"; }
+#switcher:has(#sound[aria-pressed="true"]:is(:hover, :focus-visible))::after { content: "关闭声音"; }
+@keyframes switcher-tip { to { opacity: 1; } }
+@media (max-width: 640px) {
+  #switcher { max-width: calc(100% - 16px); }
+  #tabs button { padding: 0 11px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root, #switcher { transition: none; }
+  #switcher button { transition: none; }
+  #switcher button:active { transform: none; }
+  #stage-host[data-phase="loading"] #loading { animation: none; }
+  #stage-host[data-phase="dissolving"] iframe { animation-name: reduced-dissolve; }
+  @keyframes reduced-dissolve { to { opacity: 0; } }
+}

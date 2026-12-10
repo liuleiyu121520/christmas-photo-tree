@@ -304,6 +304,10 @@ export function createGestureControls({ stage, onAction, onPointer, onCamera, is
       toast.style.transform = `translate(-50%, ${-12 * clamp(elapsed / .8, 0, 1)}px)`;
       if (buttons[id]) buttons[id].style.setProperty('--gesture-label-opacity', visible ? String(Math.min(fadeIn, fadeOut)) : '0');
     },
+    // 录制真手视频时，把右下角摄像头小窗合成进画面用。
+    previewParts() {
+      return preview.hidden || !video.videoWidth ? null : { element: preview, video, overlay };
+    },
     setCapturing(active) {
       capturing = active;
       container.classList.toggle('gesture-interface-hidden', active);

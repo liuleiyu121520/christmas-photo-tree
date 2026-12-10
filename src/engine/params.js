@@ -6,6 +6,7 @@ export function readParams(search = window.location.search) {
   return {
     ratio,
     record: query.get('record') === '1',
+    live: query.get('live') === '1',
     t: rawTime && Number.isFinite(Number(rawTime)) ? Math.max(0, Number(rawTime)) : null,
     name: query.get('name') ?? '',
     text: query.get('text') ?? '',

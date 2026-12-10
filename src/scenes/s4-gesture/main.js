@@ -166,6 +166,47 @@ async function run() {
     onPointer: point => director.rotate(point.x, now()), onCamera: sample => director.camera(sample),
     isPhoto: p => hit(p) !== null,
   });
+  // ?live=1：把 WebGL 画面和右下角摄像头小窗合成到一块 2D 画布里录制。
+  let liveCanvas;
+  if (params.live) {
+    liveCanvas = document.createElement('canvas');
+    const liveContext = liveCanvas.getContext('2d');
+    const render = stage.composer.render.bind(stage.composer);
+    stage.composer.render = (...args) => {
+      render(...args);
+      if (!capturing) return;
+      if (liveCanvas.width !== canvas.width || liveCanvas.height !== canvas.height) {
+        liveCanvas.width = canvas.width;
+        liveCanvas.height = canvas.height;
+      }
+      liveContext.drawImage(canvas, 0, 0);
+      const parts = controls?.previewParts();
+      if (!parts) return;
+      const view = viewport.getBoundingClientRect();
+      const box = parts.element.getBoundingClientRect();
+      const k = canvas.width / view.width;
+      const x = (box.left - view.left) * k, y = (box.top - view.top) * k;
+      const w = box.width * k, h = box.height * k;
+      const { videoWidth: vw, videoHeight: vh } = parts.video;
+      const cover = Math.max(w / vw, h / vh);
+      liveContext.save();
+      liveContext.beginPath();
+      liveContext.roundRect(x, y, w, h, 14 * k);
+      liveContext.clip();
+      // 小窗里的画面是镜像显示的，这里保持一致。
+      liveContext.translate(x + w / 2, y + h / 2);
+      liveContext.scale(-1, 1);
+      liveContext.drawImage(parts.video, -vw * cover / 2, -vh * cover / 2, vw * cover, vh * cover);
+      liveContext.scale(-1, 1);
+      liveContext.drawImage(parts.overlay, -w / 2, -h / 2, w, h);
+      liveContext.restore();
+      liveContext.strokeStyle = 'rgba(165, 232, 255, .55)';
+      liveContext.lineWidth = 1.5 * k;
+      liveContext.beginPath();
+      liveContext.roundRect(x, y, w, h, 14 * k);
+      liveContext.stroke();
+    };
+  }
   const ui = createUI({
     stage, count, params,
     onReplay() {
@@ -185,12 +226,15 @@ async function run() {
         await player.context.resume();
         if (signal.aborted) return;
         routeAudioForCapture();
-        startRecording({ canvas, audioNode: player.audioNode });
+        capturing = true; // 让合成画布在录制开始前就有第一帧
+        if (liveCanvas) { liveCanvas.width = canvas.width; liveCanvas.height = canvas.height; }
+        startRecording({ canvas: liveCanvas ?? canvas, audioNode: player.audioNode });
         started = true;
         previousCue = null;
         capturing = true;
         ui.setRecording(true);
-        controls?.setCapturing(true);
+        // ?live=1：录制时保留摄像头真手识别，不切换到脚本演示。
+        if (!params.live) controls?.setCapturing(true);
         viewport.classList.add('is-capturing');
         timeline.restart();
         await player.play(0);
@@ -275,7 +319,7 @@ async function run() {
   let previousCue, dynamicLastFrame = true, previousSpread = -1;
   let lastScale, lastRoll, lastYaw;
   stage.onFrame((dt, clock) => {
-    const scripted = scriptedPage || capturing;
+    const scripted = scriptedPage || (capturing && !params.live);
     const state = scripted ? director.show(timeline.time()) : director.sample(clock);
     const { time, spread, heart, grip, wand, scale, roll, yaw } = state;
     positionCamera(spread, scale);

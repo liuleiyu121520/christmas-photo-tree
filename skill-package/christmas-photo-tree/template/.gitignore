@@ -1,0 +1,8 @@
+node_modules/
+dist/
+public/atlas/
+public/photos-medium/
+photos/*
+!photos/README.md
+public/music/bgm.mp3
+.photos-build/
