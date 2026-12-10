@@ -2,8 +2,6 @@ node_modules/
 dist/
 public/atlas/
 public/photos-medium/
-photos/*
-!photos/README.md
 .photos-build/
 
 # 本地素材与发布/过程产物（不进入公开仓库）
