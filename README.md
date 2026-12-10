@@ -40,6 +40,8 @@
 
 在腾讯 WorkBuddy 的技能市场搜索 **「送你圣诞树」**，点击安装即可使用。
 
+![在 WorkBuddy 中搜索「送你圣诞树」](assets/workbuddy-search.webp)
+
 ## 手动运行
 
 环境要求：Node.js `^20.19.0` 或 `>=22.12.0`，以及支持 WebGL 2 的浏览器。
@@ -79,7 +81,7 @@ src/shell/              场景切换外壳
 scripts/                照片图集与手势模型的构建脚本
 skill-package/          「送你圣诞树」技能包（可被 Agent 直接安装）
 docs/                   开发过程中的方案与任务书
-assets/                 README 用到的效果 GIF
+assets/                 README 用到的效果 GIF 与截图
 ```
 
 ## 许可
